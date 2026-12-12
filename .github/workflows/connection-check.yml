@@ -1,0 +1,82 @@
+name: Connection check
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check connection
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          PAIR_CODE: ${{ secrets.TELEGRAM_PAIR_CODE }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, hmac
+
+          def api(method, payload):
+              url = "https://api.telegram.org/bot" + os.environ["BOT_TOKEN"] + "/" + method
+              req = urllib.request.Request(
+                  url,
+                  data=json.dumps(payload).encode(),
+                  headers={"Content-Type": "application/json"}
+              )
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  result = json.load(r)
+              if not result.get("ok"):
+                  raise RuntimeError()
+              return result["result"]
+
+          def main():
+              chat_id = os.environ.get("CHAT_ID")
+              if chat_id:
+                  api("sendMessage", {
+                      "chat_id": chat_id,
+                      "text": "Test polaczenia: OK."
+                  })
+                  return
+
+              code = os.environ.get("PAIR_CODE", "")
+              if len(code) < 16:
+                  raise RuntimeError()
+
+              updates = api("getUpdates", {
+                  "limit": 100,
+                  "timeout": 0
+              })
+
+              matches = set()
+              for update in updates:
+                  msg = update.get("message", {})
+                  chat = msg.get("chat", {})
+                  if chat.get("type") == "private":
+                      if hmac.compare_digest(
+                          msg.get("text", "").encode(),
+                          ("/pair " + code).encode()
+                      ):
+                          matches.add(chat["id"])
+
+              if len(matches) != 1:
+                  print("Pairing not found or ambiguous.")
+                  return False
+
+              chat_id = matches.pop()
+              api("sendMessage", {
+                  "chat_id": chat_id,
+                  "text": "Pairing OK. TELEGRAM_CHAT_ID: " + str(chat_id)
+              })
+              return True
+
+          try:
+              if main() is False:
+                  raise RuntimeError()
+              print("Connection OK.")
+          except Exception:
+              print("Connection failed.")
+              raise SystemExit(1)
+          PY
