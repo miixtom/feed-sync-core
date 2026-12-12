@@ -50,7 +50,8 @@ def scan(run, head, fetch, now):
         raise ValueError("inconsistent scan chronology")
     return dict(id=run["id"], event=run["event"], saved=SAVE in steps,
                 source=sources[0] if len(sources) == 1 else None,
-                started=started, finished=finished)
+                started=started, finished=finished,
+                restore_started=parse_timestamp(steps["Restore opaque observations"]["started_at"]))
 
 
 def report(head, runs, fetch, now):
@@ -61,9 +62,10 @@ def report(head, runs, fetch, now):
                       key=lambda s: s["started"], reverse=True)
         for row in rows:
             source = scans.get(row.pop("source"))
+            restore_started = row.pop("restore_started")
             row["authenticated_from"] = (source["id"] if source and source["saved"]
                                          and source["id"] != row["id"]
-                                         and source["finished"] <= row["started"] else None)
+                                         and source["finished"] <= restore_started else None)
         times = [s["started"] for s in rows]
         result[label] = {
             "age_minutes": round((now - times[0]).total_seconds()/60, 2) if times else None,
