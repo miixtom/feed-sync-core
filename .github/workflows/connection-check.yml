@@ -2,11 +2,14 @@ name: Connection check
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '3-58/5 * * * *'
   push:
     branches: [main]
     paths:
       - collector.py
       - notification_memory.py
+      - landed_cost.py
       - test_*.py
       - .github/workflows/connection-check.yml
 
@@ -30,10 +33,10 @@ jobs:
       - name: Regression tests
         working-directory: source
         run: |
-          python3 -m py_compile collector.py notification_memory.py
+          python3 -m py_compile collector.py notification_memory.py landed_cost.py
           python3 -m unittest discover -q
       - name: Live source smoke test
-        if: github.event_name == 'push'
+        if: github.event_name != 'workflow_dispatch'
         run: python3 source/collector.py --scan-only
       - name: Private diagnostics
         if: github.event_name == 'workflow_dispatch'
