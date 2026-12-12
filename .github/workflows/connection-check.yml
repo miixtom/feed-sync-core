@@ -46,12 +46,21 @@ jobs:
           key: observations-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: observations-v1-
       - name: Scheduled observation scan
+        id: observation
         if: github.event_name == 'schedule'
         env:
           OBSERVATION_SECRET: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        run: python3 source/collector.py --scan-only --observe-state .state/observations.json
+        run: |
+          before=$(sha256sum .state/observations.json 2>/dev/null | cut -d' ' -f1 || true)
+          python3 source/collector.py --scan-only --observe-state .state/observations.json
+          after=$(sha256sum .state/observations.json | cut -d' ' -f1)
+          if [ "$before" != "$after" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Persist opaque observations
-        if: github.event_name == 'schedule' && success()
+        if: github.event_name == 'schedule' && success() && steps.observation.outputs.changed == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: .state/observations.json
