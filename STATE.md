@@ -44,3 +44,10 @@ gaps using project_status.py. If still absent, investigate scheduler availabilit
 with the repository administrator. Do not substitute dispatch for schedule.
 Obtain permitted independent comparable product and delivery evidence before
 evaluating real precision or enabling alerts. Do not publish raw records.
+
+## Scan evidence at 2026-12-12 11:28 UTC
+
+Main a0150426bb80cc3d2d318496b5920cd0fa41aa59, push 48962937826 passed.
+Observe dispatch 48963758211 authenticated state from 48963701282 after
+a 39-second start gap and skipped saving. No native schedule observed.
+Check future scan gaps and independent scheduler logs before attribution.
