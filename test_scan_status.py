@@ -49,6 +49,25 @@ class ScanTests(unittest.TestCase):
             data = report("abc", runs, jobs, NOW)
             self.assertIsNone(data["observe_dispatch"]["scans"][0]["authenticated_from"])
 
+    def test_writer_must_finish_by_restore_start(self):
+        def early_restore(path):
+            data = jobs(path)
+            if path == "actions/runs/1/attempts/1/jobs":
+                data["jobs"][0]["steps"][-1].update(
+                    started_at=stamp, completed_at=stamp)
+            else:
+                data["jobs"][0]["steps"][0].update(
+                    started_at="2026-12-12T10:05:29Z", completed_at="2026-12-12T10:05:30Z")
+            return data
+
+        for finish, expected in (("29", 1), ("30", None), ("31", None)):
+            stamp = f"2026-12-12T10:05:{finish}Z"
+            writer = run(1, updated_at=stamp)
+            with self.subTest(finish=finish):
+                data = report("abc", [writer, run(2)], early_restore, NOW)
+                reader = data["observe_dispatch"]["scans"][0]
+                self.assertEqual(reader["authenticated_from"], expected)
+
     def test_future_and_reversed_chronology_fail_closed(self):
         cases = ([run(7)], [run(1, updated_at="2026-12-12T10:00:00Z"), run(2)],
                  [run(6)], [run(1, updated_at="2026-12-12T10:05:30")])
