@@ -69,3 +69,19 @@ class ProjectStatusTests(unittest.TestCase):
              patch("sys.argv", ["project_status.py"]), patch("sys.stdout", new_callable=StringIO) as out:
             self.assertEqual(main(), 2)
             self.assertIn('"status":"unknown"', out.getvalue())
+
+    def test_schedule_intervals_newest_first_include_failed_runs(self):
+        runs = [run(event="schedule", ident=1, created="2026-12-12T08:30:00Z"),
+                run(event="schedule", ident=3), run(event="workflow_dispatch"),
+                run(event="schedule", ident=2, conclusion="failure",
+                    created="2026-12-12T08:50:00Z")]
+        result = assess("current", [], runs, NOW)
+        self.assertEqual(result["sampled_schedules"], 3)
+        self.assertEqual(result["schedule_gaps_minutes"], [5, 20])
+        self.assertEqual(result["state_persistence"], "unverified")
+
+    def test_single_or_invalid_schedule_has_no_interval(self):
+        good = run(event="schedule")
+        for runs in ([good], [good, run(event="schedule", ident=2, created=None)],
+                     [good, good]):
+            self.assertEqual(assess("current", [], runs, NOW)["schedule_gaps_minutes"], [])

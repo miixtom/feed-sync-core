@@ -13,7 +13,17 @@ def assess(head, push_runs, scheduled_runs, now, max_gap_minutes=15):
     ci = "unknown" if latest is None else (
         latest.get("conclusion") or "pending" if latest.get("status") == "completed" else "pending")
     schedules = [r for r in scheduled_runs if r.get("event") == "schedule"]
-    recent = max(schedules, key=lambda r: (r.get("created_at", ""), r.get("id", 0)), default=None)
+    schedules.sort(key=lambda r: (r.get("created_at") or "", r.get("id", 0)), reverse=True)
+    recent = schedules[0] if schedules else None
+    gaps = []
+    for newer, older in zip(schedules, schedules[1:]):
+        try:
+            end, start = (dt.datetime.fromisoformat(r["created_at"].replace("Z", "+00:00"))
+                          for r in (newer, older))
+            if start <= end <= now and newer["id"] != older["id"]:
+                gaps.append(round((end - start).total_seconds() / 60, 2))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
     monitor = "unobserved"
     age = None
     if recent:
@@ -33,9 +43,10 @@ def assess(head, push_runs, scheduled_runs, now, max_gap_minutes=15):
                 monitor = "recent_other_revision"
             else:
                 monitor = "recent_schedule_success"
-        except (KeyError, TypeError, ValueError):
+        except (AttributeError, KeyError, TypeError, ValueError):
             pass
     return {"head": head, "push_ci": ci, "push_run": latest.get("id") if latest else None,
+            "sampled_schedules": len(schedules), "schedule_gaps_minutes": gaps,
             "schedule": monitor, "schedule_run": recent.get("id") if recent else None,
             "schedule_head": recent.get("head_sha") if recent else None,
             "schedule_age_minutes": round(age, 1) if age is not None else None,
