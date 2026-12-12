@@ -36,3 +36,6 @@ For persistence, the latest two schedules must succeed on the same current
 revision, without retries or overlap. The earlier must save and the later must
 authenticate nonempty state from that exact cache. Unchanged state may skip
 saving, leaving this conservative check unverified.
+
+## Optional independent scheduling fallback
+Native GitHub cron stays enabled. If it does not produce runs, an independent scheduler may invoke the workflow with `ref: main`, `mode: observe`. This is a scan-only workflow_dispatch, not a native schedule and not a verified purchase alert. The default manual mode is now observe; private diagnostics require explicitly selecting private-diagnostics. Both observation paths share a concurrency group and the same authenticated cache. The existing project_status.py reports native schedule evidence only; external recurring execution must be verified separately through the scheduler's own execution records and actual GitHub observation steps, including the authenticated cache link. See scheduler/worker.mjs and its synthetic tests. Never embed a token in code, logs, or the public repository. Do not deploy a paid scheduler. The optional Worker needs an independently configured secret scoped to this public repository; its HTTP handler returns 404. See PRIVACY.md. No external scheduler is activated by committing this code.

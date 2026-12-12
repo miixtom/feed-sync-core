@@ -14,3 +14,6 @@ Review the complete diff, issue/PR text and generated output; check that it cont
 
 ## Working with agents
 AGENTS.md is the shared public operating protocol; CLAUDE.md refers to it. Private global instructions are supplied separately by the user or an authorized private environment. Agents must distinguish loaded private instructions from missing or inaccessible ones and preserve the stricter project-specific constraints. No automatic synchronization of private material to this repository.
+
+## Optional external trigger
+A separate authorized scheduler may use a fine-grained GitHub token restricted to this public repository with Actions write and metadata read. This permission covers Actions operations for the repository, not a single workflow, so treat it as sensitive, set an expiry and revoke it when no longer needed. No private repository access, Contents write, Telegram secret, or full-scope token is needed. The scheduler uses only fixed public workflow metadata and invokes observe mode, with no public HTTP trigger and no token or response body in logs. The token must be stored as a secret outside GitHub source control. Native schedule and externally triggered scans are distinct evidence; do not claim five-minute monitoring until actual recurring runs are observed.
