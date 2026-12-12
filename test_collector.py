@@ -123,5 +123,23 @@ class CollectorTests(unittest.TestCase):
             results[0]["candidates"][0]["price"] = 75
             self.assertEqual(c.observe_candidates(results, memory)["lower_band"], 1)
 
+    def test_observe_below_threshold_without_promoting_to_candidate(self):
+        observations = []
+        items = {"1": deal(price=100, nextBestPrice=110),
+                 "2": deal(isExpired=True),
+                 "3": deal(price=0, nextBestPrice=0)}
+        selected, _ = c.select(items, "PL", observations)
+        self.assertFalse(selected)
+        self.assertEqual(observations, [dict(id="1", price=100)])
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            memory = c.Memory(Path(d) / "state.json", b"test-key-only-1234567", day=100)
+            result = dict(country="PL", ok=True, candidates=[], observations=observations)
+            self.assertEqual(c.observe_candidates([result], memory)["new"], 1)
+            observations[0]["price"] = 75
+            self.assertEqual(c.observe_candidates([result], memory)["lower_band"], 1)
+            self.assertFalse(result["candidates"])
+
 if __name__ == "__main__":
     unittest.main()
