@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from landed_cost import shipping_limit
 from notification_memory import Memory
 
-VERSION = "2.4"
+VERSION = "2.5"
 SOURCES = [
     ("PL", "https://www.pepper.pl", "/nowe", "PLN"),
     ("DE", "https://www.mydealz.de", "/new", "EUR"),
@@ -182,7 +182,7 @@ def discount(price, ref):
         return None
     return 100 * (1 - price / ref)
 
-def select(items, country):
+def select(items, country, observations=None):
     stats = dict(expired=0, unknown=0, local=0, digital=0, missing=0, below=0)
     candidates = []
     for ident, x in items.items():
@@ -208,6 +208,8 @@ def select(items, country):
             stats["digital"] += 1
             continue
         price = numeric(x.get("price"))
+        if observations is not None and price is not None and price > 0:
+            observations.append(dict(id=ident, price=price))
         ref = numeric(x.get("nextBestPrice"))
         shipping = shipping_cost(x)
         gross = discount(price, ref)
@@ -343,9 +345,10 @@ def collect(source):
     items = extract_items(body)
     if not items:
         return {"country": country, "ok": False, "reason": "no_records"}
-    candidates, stats = select(items, country)
+    observations = []
+    candidates, stats = select(items, country, observations)
     return dict(country=country, base=base, currency=currency, ok=True,
-                records=len(items), candidates=candidates, stats=stats)
+                records=len(items), candidates=candidates, stats=stats, observations=observations)
 
 def collect_safe(source):
     try:
@@ -416,7 +419,7 @@ def observe_candidates(results, memory):
     for result in results:
         if not result["ok"]:
             continue
-        for item in result["candidates"]:
+        for item in result.get("observations", result["candidates"]):
             # Do not mix estimated total with item-only price across runs.
             outcome = memory.observe(result["country"], item["id"], item["price"])
             counts[outcome] += 1
