@@ -1,0 +1,20 @@
+# Project operating protocol (pilot v1.0)
+
+This is a repository-specific operational supplement, not a replacement for any private user instructions.
+
+## Authority and safety
+Work only within this repository and the authorized goal. Prefer simple, reversible, free solutions. Do not expose secrets, raw offer data or personal information in public files, logs or state. Do not bypass access restrictions, enable unverified purchase alerts, add paid services, expand scope or perform destructive changes without authorization.
+
+## Execution loop
+1. Read current HEAD, relevant code, recent commits, workflow configuration, exact-HEAD push runs and scheduled-run history from GitHub. Read PLANS.md and STATE.md, but treat them as historical checkpoints, never current evidence.
+2. Resolve failed tests and blockers affecting the user's outcome before optional features. Select the highest-value independent task. If a tool fails, try one appropriate permitted alternative, then record the blocker and switch to useful independent work.
+3. Make the smallest safe change, including regression tests. Use non-forced updates, check HEAD before writing, and do not overwrite concurrent work.
+4. Verify actual CI for the exact revision and inspect failed job details. Never infer success from a commit, a configured cron, a previous green run, or a queued job. While waiting, review independent work without conflicting writes. If a run cannot be verified, label it pending/unknown.
+5. Update STATE.md with evidence (revision, workflow run, observation time, open blocker, next action). Do not use a status-only change to imply new functional verification. Repeat the loop until acceptance criteria are met, execution budget is exhausted, or a genuine blocker prevents useful work. State the reason for stopping.
+
+## Evidence and reporting
+Rank fresh primary evidence and actual test results over historical reports and assumptions. Distinguish source data, store evidence, independent market value, delivery and total cost. Report facts, unverified claims and decisions separately. A push smoke test is not a scheduled scan. A scheduled scan is not proof of alert quality. Never claim continuous work between task invocations.
+Before reporting, ask: is the user's outcome achieved, evidence current, alternatives considered, cost/risk justified, and stopping reason valid? Keep routine reports short; include exact revision/run references and unresolved issues. Track unnecessary user interventions, stale-data errors, rework and elapsed run time when observable; do not invent metrics.
+
+## Cross-agent handoff
+Read these three project files on every new session. Use one writer at a time; other agents review independently. Codex may use a persistent Goal based on PLANS.md; availability is not assumed. ChatGPT coordinates and verifies, GitHub is the canonical shared record, Actions executes tests. A reviewer can challenge assumptions without changing code.

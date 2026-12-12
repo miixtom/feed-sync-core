@@ -1,0 +1,66 @@
+"""Read-only, public GitHub evidence check. Never prints offer data or secrets."""
+import argparse
+import datetime as dt
+import json
+import urllib.request
+
+BASE = "https://api.github.com/repos/miixtom/feed-sync-core/"
+WORKFLOW = "actions/workflows/connection-check.yml"
+
+def assess(head, push_runs, scheduled_runs, now, max_gap_minutes=15):
+    exact = [r for r in push_runs if r.get("head_sha") == head and r.get("event") == "push"]
+    latest = max(exact, key=lambda r: (r.get("created_at", ""), r.get("id", 0)), default=None)
+    ci = "unknown" if latest is None else (
+        latest.get("conclusion") or "pending" if latest.get("status") == "completed" else "pending")
+    schedules = [r for r in scheduled_runs if r.get("event") == "schedule"]
+    recent = max(schedules, key=lambda r: (r.get("created_at", ""), r.get("id", 0)), default=None)
+    monitor = "unobserved"
+    age = None
+    if recent:
+        monitor = "unknown"
+        try:
+            stamp = dt.datetime.fromisoformat(recent["created_at"].replace("Z", "+00:00"))
+            age = (now - stamp).total_seconds() / 60
+            if age < 0:
+                monitor = "unknown"
+            elif age > max_gap_minutes:
+                monitor = "stale"
+            elif recent.get("status") != "completed":
+                monitor = "pending"
+            elif recent.get("conclusion") != "success":
+                monitor = "failed"
+            else:
+                monitor = "recent_schedule_success"
+        except (KeyError, TypeError, ValueError):
+            pass
+    return {"head": head, "push_ci": ci, "push_run": latest.get("id") if latest else None,
+            "schedule": monitor, "schedule_run": recent.get("id") if recent else None,
+            "schedule_age_minutes": round(age, 1) if age is not None else None,
+            "state_persistence": "unverified", "verified_alerts": "unverified"}
+
+def get_json(path):
+    req = urllib.request.Request(BASE + path, headers={"Accept": "application/vnd.github+json",
+                                                       "User-Agent": "feed-sync-core-status"})
+    with urllib.request.urlopen(req, timeout=15) as response:
+        return json.load(response)
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
+    try:
+        head = get_json("branches/main")["commit"]["sha"]
+        push = get_json(WORKFLOW + "/runs?event=push&head_sha=" + head + "&per_page=10")
+        sched = get_json(WORKFLOW + "/runs?event=schedule&per_page=10")
+        # Reject a mixed snapshot if main moved during reads.
+        if get_json("branches/main")["commit"]["sha"] != head:
+            raise ValueError("HEAD moved")
+        result = assess(head, push["workflow_runs"], sched["workflow_runs"],
+                        dt.datetime.now(dt.timezone.utc))
+        print(json.dumps(result, sort_keys=True))
+        return 0 if result["push_ci"] == "success" and result["schedule"] == "recent_schedule_success" else 1
+    except Exception:
+        print('{"status":"unknown","reason":"evidence_unavailable_or_head_changed"}')
+        return 2
+
+if __name__ == "__main__":
+    raise SystemExit(main())
