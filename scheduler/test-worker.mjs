@@ -15,6 +15,31 @@ test("stuck active job fails closed",()=>assert.throws(()=>decide([run(16,{statu
 test("invalid metadata fails closed",()=>assert.throws(()=>decide([{created_at:"invalid",status:"completed"}],now)));
 test("missing secret fails before network",async()=>assert.rejects(tick({},()=>{throw Error("unexpected")},now),/secret missing/));
 test("read failure never dispatches",async()=>{let calls=0;await assert.rejects(tick({GITHUB_ACTIONS_TOKEN:"dummy"},async()=>{calls++;return {ok:false,status:403}},now),/read failed: 403/);assert.equal(calls,1)});
-test("dispatch only scan mode and fixed repository",async()=>{let calls=[];let result=await tick({GITHUB_ACTIONS_TOKEN:"dummy"},async(url,options)=>{calls.push({url,options});return calls.length===1?{ok:true,json:async()=>({workflow_runs:[]})}:{ok:true,status:204}},now);assert.equal(result,"dispatched");assert.equal(calls.length,2);assert.equal(calls[1].options.method,"POST");assert.deepEqual(JSON.parse(calls[1].options.body),{ref:"main",inputs:{mode:"observe"}});assert.equal(calls[1].options.redirect,"error");assert.match(calls[1].url,/feed-sync-core\/actions\/workflows\/connection-check\.yml\/dispatches$/)});
+test("dispatch only scan mode and fixed repository", async () => {
+  const calls = [];
+  const result = await tick({GITHUB_ACTIONS_TOKEN:"dummy"}, async (url, options) => {
+    calls.push({url, options});
+    return calls.length === 1 ? Response.json({workflow_runs:[]}) : new Response(null, {status:204});
+  }, now);
+  assert.equal(result, "dispatched");
+  assert.deepEqual(calls.map(c => c.options.redirect), ["manual", "manual"]);
+  assert.equal(calls[1].options.method, "POST");
+  assert.deepEqual(JSON.parse(calls[1].options.body), {ref:"main", inputs:{mode:"observe"}});
+  assert.match(calls[1].url, /feed-sync-core\/actions\/workflows\/connection-check\.yml\/dispatches$/);
+});
+
+for (const [phase, status, expectedCalls] of [["read", 302, 1], ["dispatch", 307, 2]]) {
+  test(phase + " rejects redirects without following or retrying", async () => {
+    let calls = 0;
+    const fetcher = async (url, options) => {
+      assert.equal(options.redirect, "manual");
+      if (++calls < expectedCalls) return Response.json({workflow_runs:[]});
+      return Response.redirect("https://example.invalid/", status);
+    };
+    await assert.rejects(tick({GITHUB_ACTIONS_TOKEN:"dummy"}, fetcher, now),
+      {message: "GitHub " + phase + " failed: " + status});
+    assert.equal(calls, expectedCalls);
+  });
+}
 test("no HTTP trigger",async()=>assert.equal((await worker.fetch()).status,404));
 test("dispatch failure reported",async()=>{let n=0;await assert.rejects(tick({GITHUB_ACTIONS_TOKEN:"dummy"},async()=>++n===1?{ok:true,json:async()=>({workflow_runs:[]})}:{ok:false,status:429},now),/dispatch failed: 429/)});

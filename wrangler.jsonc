@@ -1,0 +1,12 @@
+{
+  "name": "feed-sync-scheduler",
+  "main": "scheduler/worker.mjs",
+  "compatibility_date": "2026-12-12",
+  "keep_vars": true,
+  "upload_source_maps": false,
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": false }
+  }
+}
