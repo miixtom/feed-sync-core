@@ -225,7 +225,9 @@ def select(items, country, observations=None):
             stats["missing"] += 1
             continue
         # Avoid broad filters that would discard physical Apple TV or streaming hardware.
-        if re.search(r"mcdonald|kinoticket|steam key|e-?book|"
+        book = re.search(r"\be-?book(?:s|ów|i|a)?\b", title, re.I)
+        reader = re.search(r"\bczytnik\w*\s+e-?book|\be-?book[- ]?reader\b", title, re.I)
+        if (book and not reader) or re.search(r"mcdonald|kinoticket|steam key|"
                      r"film.*(?:apple\s*tv|prime\s*video)|"
                      r"(?:apple\s*tv|prime\s*video).*(?:film|thriller|4k.*adventskalender)",
                      title, re.I):
@@ -533,8 +535,10 @@ def main():
         print(result["country"], "OK" if result["ok"] else "FAILED " + result["reason"],
               "records", result.get("records", 0), "candidates", len(result.get("candidates", [])))
     if args.scan_only and not args.observe_state:
-        summary = " | ".join(r["country"] + " " + r.get("publication", "unknown")
-                             for r in results)
+        summary = " | ".join(
+            f"{r['country']} {r['publication']} priced {len(r['observations'])} "
+            f"candidates {len(r['candidates'])}" if r["ok"] else f"{r['country']} failed"
+            for r in results)
         print("Newest publication", summary)
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

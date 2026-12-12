@@ -139,5 +139,15 @@ class CandidateIntegrity(unittest.TestCase):
                  patch.object(collector, "extract_items", return_value={"1": item}):
                 self.assertEqual(collector.main(), 0)
                 self.assertEqual(output.read_text(),
-                                 "publication=PL within15m dated 1/1 | DE within15m dated 1/1\n")
+                                 "publication=PL within15m dated 1/1 priced 1 candidates 1 | "
+                                 "DE within15m dated 1/1 priced 1 candidates 1\n")
                 self.assertNotIn("private", log.getvalue())
+
+    def test_book_filter_preserves_hardware(self):
+        for title in ("Notebook", "Chromebook", "E-Book-Reader", "Czytnik e-booków",
+                      "Czytnik ebook", "Ebook reader"):
+            item = dict(title=title, isExpired=False, price=10, nextBestPrice=100)
+            self.assertEqual(len(select({"1": item}, "PL")[0]), 1, title)
+        for title in ("Ebook", "E-book", "Zestaw e-booków", "3 E-Books"):
+            item = dict(title=title, isExpired=False, price=10, nextBestPrice=100)
+            self.assertEqual(select({"1": item}, "PL")[1]["digital"], 1, title)
