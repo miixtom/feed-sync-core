@@ -1,0 +1,55 @@
+import unittest
+from dataclasses import replace
+from datetime import date, timedelta
+from decimal import Decimal as D
+
+from price_anomaly import Offer, compare
+
+
+class PriceComparisonTests(unittest.TestCase):
+    def setUp(self):
+        self.pl = Offer("shoe-a", "black-43", "new", 1, "PLN", D("140"))
+        self.de = replace(self.pl, currency="EUR")
+        self.day = date(2026, 12, 14)
+
+    def check_pair(self, **changes):
+        args = dict(pl=self.pl, de=self.de, pln_per_eur=D("4.25"),
+                    rate_day=self.day, as_of=self.day)
+        return compare(**(args | changes))
+
+    def test_numeric_match_is_only_a_candidate(self):
+        result = self.check_pair(rate_day=self.day - timedelta(days=3))
+        self.assertEqual(result.reference_pln, D("595.00"))
+        self.assertEqual(result.difference_pct, D("76.47"))
+        self.assertTrue(result.possible_currency_mixup)
+
+    def test_equivalent_and_discounted_prices(self):
+        for price, gap in [("595", "0"), ("140.01", "76.47"), ("714", "-20")]:
+            result = self.check_pair(pl=replace(self.pl, price=D(price)))
+            self.assertFalse(result.possible_currency_mixup)
+            self.assertEqual(result.difference_pct, D(gap))
+        self.assertFalse(self.check_pair(pln_per_eur=D("1")).possible_currency_mixup)
+
+    def test_unmatched_and_unknown(self):
+        for patch in [dict(product="shoe-b"), dict(variant="black-42"),
+                      dict(condition="used"), dict(units=2), dict(units=True),
+                      dict(currency="PLN")]:
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                self.check_pair(de=replace(self.de, **patch))
+        for patch in [dict(product=" "), dict(variant=None), dict(condition=""), dict(units=0)]:
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                self.check_pair(pl=replace(self.pl, **patch), de=replace(self.de, **patch))
+
+    def test_invalid_rate_dates(self):
+        for day in [None, self.day - timedelta(days=4), self.day + timedelta(days=1)]:
+            with self.assertRaises(ValueError):
+                self.check_pair(rate_day=day)
+
+    def test_bad_amounts(self):
+        for value in [None, True, D("0"), D("-1"), D("NaN"), D("Infinity")]:
+            for args in [dict(pln_per_eur=value), dict(de=replace(self.de, price=value)),
+                         dict(pl=replace(self.pl, price=value))]:
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    self.check_pair(**args)
+        with self.assertRaises(ValueError):
+            self.check_pair(pl=replace(self.pl, price=D("140.001")))

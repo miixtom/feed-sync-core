@@ -65,3 +65,11 @@ gaps using project_status.py. If still absent, investigate scheduler availabilit
 with the repository administrator. Do not substitute dispatch for schedule.
 Obtain permitted independent comparable product and delivery evidence before
 evaluating real precision or enabling alerts. Do not publish raw records.
+
+## Offline comparison, 2026-12-12 22:36 UTC
+
+Base f31cc95507a695e5a49e2242a9e61a739bfedb45, push 49004009859 passed.
+Dispatch 49034755904 succeeded. The offline PL/DE comparison only flags
+equal numeric prices on pre-matched offers with a cheaper local price
+to investigate. It has no data feed or notification path. Test against
+independently verified pairs before connecting any source.
