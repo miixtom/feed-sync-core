@@ -1,4 +1,5 @@
 import test from "node:test";
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import worker, {decide,tick} from "./worker.mjs";
 const now=Date.parse("2026-12-12T10:21:00Z");
@@ -43,3 +44,8 @@ for (const [phase, status, expectedCalls] of [["read", 302, 1], ["dispatch", 307
 }
 test("no HTTP trigger",async()=>assert.equal((await worker.fetch()).status,404));
 test("dispatch failure reported",async()=>{let n=0;await assert.rejects(tick({GITHUB_ACTIONS_TOKEN:"dummy"},async()=>++n===1?{ok:true,json:async()=>({workflow_runs:[]})}:{ok:false,status:429},now),/dispatch failed: 429/)});
+
+test("Workers Builds can preview the scheduler without custom bindings", () => {
+  const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+  assert.deepEqual(config.previews, {});
+});
