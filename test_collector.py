@@ -109,5 +109,19 @@ class CollectorTests(unittest.TestCase):
                 self.assertIn("Dostawa do PL: NIEPOTWIERDZONA", report)
                 self.assertIn("nie uwzglednia polskiej ceny rynkowej", report)
 
+
+    def test_observe_candidates_keeps_sources_separate(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            memory = c.Memory(Path(d) / "state.json", b"test-key-only-1234567", day=100)
+            results = [dict(country="PL", ok=True, candidates=[dict(id="1", price=100)]),
+                       dict(country="DE", ok=True, candidates=[dict(id="1", price=100)]),
+                       dict(country="ERR", ok=False)]
+            self.assertEqual(c.observe_candidates(results, memory)["new"], 2)
+            self.assertEqual(c.observe_candidates(results, memory)["unchanged"], 2)
+            results[0]["candidates"][0]["price"] = 75
+            self.assertEqual(c.observe_candidates(results, memory)["lower_band"], 1)
+
 if __name__ == "__main__":
     unittest.main()
