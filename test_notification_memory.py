@@ -1,0 +1,41 @@
+import tempfile
+import unittest
+from pathlib import Path
+from notification_memory import Memory
+
+KEY = b"unit-test-key-not-a-real-secret"
+
+class MemoryTests(unittest.TestCase):
+    def test_persistence_and_drop(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "state.json"
+            memory = Memory(path, KEY, day=100)
+            self.assertTrue(memory.eligible("PL", "1413822", 100))
+            memory.mark_sent("PL", "1413822", 100)
+            memory.save()
+            restored = Memory(path, KEY, day=101)
+            self.assertFalse(restored.eligible("PL", "1413822", 100))
+            self.assertFalse(restored.eligible("PL", "1413822", 98))
+            self.assertTrue(restored.eligible("PL", "1413822", 75))
+            self.assertTrue(restored.eligible("DE", "1413822", 100))
+            self.assertNotIn("1413822", path.read_text())
+
+    def test_expiry(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "state.json"
+            memory = Memory(path, KEY, day=100)
+            memory.mark_sent("PL", "123", 100)
+            memory.save()
+            self.assertTrue(Memory(path, KEY, day=107).eligible("PL", "123", 100))
+
+    def test_tampering(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "state.json"
+            memory = Memory(path, KEY, day=100)
+            memory.mark_sent("PL", "123", 100)
+            memory.save()
+            with self.assertRaises(ValueError):
+                Memory(path, b"another-test-key-not-a-secret", day=100)
+
+if __name__ == "__main__":
+    unittest.main()
