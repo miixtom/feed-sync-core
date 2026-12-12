@@ -1,7 +1,8 @@
 """Screen matched PL/DE listings for a possible currency mix-up, offline."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP, localcontext
+from unicodedata import normalize
 
 from landed_cost import amount, CENT
 
@@ -15,6 +16,9 @@ class Offer:
     units: int
     currency: str
     price: Decimal
+    # The source adapter must independently verify all four identity fields
+    # for this listing. Equal labels or similar titles are insufficient.
+    identity_verified: bool = field(default=False, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -22,6 +26,15 @@ class Comparison:
     reference_pln: Decimal
     difference_pct: Decimal
     possible_currency_mixup: bool
+
+
+def _known_label(value: str) -> bool:
+    if not isinstance(value, str):
+        return False
+    # Normalize only for rejecting missing-value markers, never for matching.
+    key = "".join(c for c in normalize("NFKC", value).casefold() if c.isalnum())
+    return key not in {"", "unknown", "na", "none", "null", "unspecified",
+                       "notavailable", "notapplicable", "brak", "unbekannt"}
 
 
 def compare(pl: Offer, de: Offer, pln_per_eur: Decimal, rate_day: date,
@@ -37,9 +50,11 @@ def compare(pl: Offer, de: Offer, pln_per_eur: Decimal, rate_day: date,
         raise ValueError("Missing, future or stale rate date")
     if (pl.currency, de.currency) != ("PLN", "EUR"):
         raise ValueError("Expected PLN and EUR respectively")
+    if pl.identity_verified is not True or de.identity_verified is not True:
+        raise ValueError("Both listings require verified identity")
     for field in ("product", "variant", "condition"):
         value = getattr(pl, field)
-        if not isinstance(value, str) or not value.strip() or value != getattr(de, field):
+        if not _known_label(value) or value != getattr(de, field):
             raise ValueError(f"Unknown or different {field}")
     if any(type(o.units) is not int or o.units <= 0 for o in (pl, de)) or pl.units != de.units:
         raise ValueError("Unknown or different pack size")

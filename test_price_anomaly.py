@@ -8,7 +8,8 @@ from price_anomaly import Offer, compare
 
 class PriceComparisonTests(unittest.TestCase):
     def setUp(self):
-        self.pl = Offer("shoe-a", "black-43", "new", 1, "PLN", D("140"))
+        self.pl = Offer("shoe-a", "black-43", "new", 1, "PLN", D("140"),
+                        identity_verified=True)
         self.de = replace(self.pl, currency="EUR")
         self.day = date(2026, 12, 14)
 
@@ -39,6 +40,26 @@ class PriceComparisonTests(unittest.TestCase):
         for patch in [dict(product=" "), dict(variant=None), dict(condition=""), dict(units=0)]:
             with self.subTest(patch=patch), self.assertRaises(ValueError):
                 self.check_pair(pl=replace(self.pl, **patch), de=replace(self.de, **patch))
+
+    def test_placeholders_never_confirm_identity(self):
+        for field in ("product", "variant", "condition"):
+            for value in ("unknown", "N/A", "?", " UnKnown ", "n / a", "—", "Ｎ／Ａ"):
+                patch = {field: value}
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    self.check_pair(pl=replace(self.pl, **patch), de=replace(self.de, **patch))
+
+    def test_requires_explicit_verification_of_both_offers(self):
+        unverified = Offer("shoe-a", "black-43", "new", 1, "PLN", D("140"))
+        with self.assertRaises(ValueError):
+            self.check_pair(pl=unverified)
+        for flag in (False, None, 1, "true"):
+            for side, offer in (("pl", self.pl), ("de", self.de)):
+                with self.subTest(side=side, flag=flag), self.assertRaises(ValueError):
+                    self.check_pair(**{side: replace(offer, identity_verified=flag)})
+
+    def test_normalization_does_not_merge_different_catalog_codes(self):
+        with self.assertRaises(ValueError):
+            self.check_pair(de=replace(self.de, product="shoea"))
 
     def test_invalid_rate_dates(self):
         for day in [None, self.day - timedelta(days=4), self.day + timedelta(days=1)]:

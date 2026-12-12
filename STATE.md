@@ -73,3 +73,11 @@ Dispatch 49034755904 succeeded. The offline PL/DE comparison only flags
 equal numeric prices on pre-matched offers with a cheaper local price
 to investigate. It has no data feed or notification path. Test against
 independently verified pairs before connecting any source.
+
+## Identity validation, 2026-12-12 23:16 UTC
+
+On 575ea32 identical missing-data labels produced 9 false candidates in
+9 synthetic comparisons. Both inputs now require explicit verification of
+product, variant, condition and pack size. Adapters must recheck these
+fields when changing a listing. The comparison cannot verify source claims.
+Local regression passed (62 Python, 15 JavaScript). Await independent review.
