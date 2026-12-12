@@ -12,7 +12,9 @@ from urllib.parse import urlsplit, urljoin, parse_qs, urlunsplit
 from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor
 
-VERSION = "2.2"
+from landed_cost import shipping_limit
+
+VERSION = "2.3"
 SOURCES = [
     ("PL", "https://www.pepper.pl", "/nowe", "PLN"),
     ("DE", "https://www.mydealz.de", "/new", "EUR"),
@@ -379,8 +381,13 @@ def report(results, inspect=True):
             if item["estimated"] is not None:
                 lines.append("Szacunek z dostawa: " + fmt(item["estimated"], c) +
                              " | rabat: " + fmt(item["net"], "%"))
+            if item["price"] is not None and item["ref"] is not None and item["ref"] > 0:
+                limit = shipping_limit(item["price"], item["ref"], 50)
+                lines.append("Limit doplat do 50% rabatu wg ceny portalu: " +
+                             (fmt(limit, c) if limit is not None else "brak"))
             if result["country"] == "DE":
                 lines.append("Dostawa do PL: NIEPOTWIERDZONA")
+                lines.append("Limit EUR nie uwzglednia polskiej ceny rynkowej ani kursu.")
     return "\n".join(lines)
 
 def send(text):
