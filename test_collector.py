@@ -95,5 +95,19 @@ class CollectorTests(unittest.TestCase):
         self.assertIn("Zweryfikowane okazje: 0", report)
         self.assertIn("BLAD ZRODLA", report)
 
+    def test_delivery_budget_report(self):
+        for country, currency, base in (("PL", "PLN", "https://www.pepper.pl"),
+                                        ("DE", "EUR", "https://www.mydealz.de")):
+            selected, stats = c.select({"1": deal(price=100, nextBestPrice=400)}, country)
+            result = dict(country=country, currency=currency, base=base, ok=True,
+                          records=1, candidates=selected, stats=stats)
+            with patch.object(c, "resolve", return_value=(None, "unresolved")):
+                report = c.report([result])
+            self.assertIn("Limit doplat do 50% rabatu wg ceny portalu: 100.00 " + currency, report)
+            self.assertIn("Zweryfikowane okazje: 0", report)
+            if country == "DE":
+                self.assertIn("Dostawa do PL: NIEPOTWIERDZONA", report)
+                self.assertIn("nie uwzglednia polskiej ceny rynkowej", report)
+
 if __name__ == "__main__":
     unittest.main()
