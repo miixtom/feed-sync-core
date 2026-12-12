@@ -52,5 +52,17 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(restored.observe("PL", "123", 75), "unchanged")
             self.assertEqual(restored.observe("DE", "123", 75), "new")
 
+    def test_continuously_seen_offer_retains_low(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "state.json"
+            memory = Memory(path, KEY, day=100)
+            memory.observe("PL", "123", 100)
+            memory.save()
+            for day in (106, 112):
+                memory = Memory(path, KEY, day=day)
+                self.assertEqual(memory.observe("PL", "123", 110), "unchanged")
+                memory.save()
+            self.assertEqual(Memory(path, KEY, day=113).observe("PL", "123", 75), "lower_band")
+
 if __name__ == "__main__":
     unittest.main()
