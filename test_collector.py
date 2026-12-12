@@ -43,7 +43,8 @@ class CollectorTests(unittest.TestCase):
         items = {"1": deal(price=1000, nextBestPrice=1600, shipping={"isFree": True}),
                  "2": deal(price=None, nextBestPrice=None, title="Błąd cenowy")}
         selected, _ = c.select(items, "PL")
-        self.assertEqual([x["id"] for x in selected], ["2", "1"])
+        self.assertEqual([x["id"] for x in selected], ["1"])
+        # Unpriced price-error claims are not actionable candidates.
 
     def test_physical_apple_tv(self):
         selected, _ = c.select({"1": deal(title="Apple TV 4K urządzenie")}, "PL")
