@@ -8,75 +8,91 @@ permissions: {}
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
-      - name: Check connection
+      - name: Source diagnostics
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          PAIR_CODE: ${{ secrets.TELEGRAM_PAIR_CODE }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           python3 - <<'PY'
-          import os, json, urllib.request, hmac
+          import os
+          import json
+          import urllib.request
+          import urllib.error
+          import xml.etree.ElementTree as ET
+          import re
+          from concurrent.futures import ThreadPoolExecutor
 
-          def api(method, payload):
-              url = "https://api.telegram.org/bot" + os.environ["BOT_TOKEN"] + "/" + method
+          sources = [
+              ("Pepper PL", "https://www.pepper.pl/rss/wszystkie", True),
+              ("Pepper PL alt", "https://www.pepper.pl/rss/new", True),
+              ("Mydealz DE", "https://www.mydealz.de/rss/new", True),
+              ("Amazon PL", "https://www.amazon.pl/gp/goldbox", False),
+              ("Amazon DE", "https://www.amazon.de/gp/goldbox", False),
+          ]
+
+          def check(source):
+              name, url, rss = source
+              try:
+                  req = urllib.request.Request(
+                      url,
+                      headers={"User-Agent": "feed-sync-core/1.0"}
+                  )
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      data = r.read(2000000)
+                      status = r.status
+
+                  if rss:
+                      root = ET.fromstring(data)
+                      count = sum(
+                          x.tag.rsplit("}", 1)[-1] in ("item", "entry")
+                          for x in root.iter()
+                      )
+                      return f"{name}: RSS entries {count}"
+
+                  html = data.decode("utf-8", errors="replace")
+                  if any(x in html.lower() for x in (
+                      "validatecaptcha", "robot check",
+                      "automated access to amazon data"
+                  )):
+                      return f"{name}: access challenge"
+
+                  ids = set(re.findall(
+                      r'/dp/([A-Z0-9]{10})', html
+                  ))
+                  return f"{name}: HTTP {status}, product IDs {len(ids)}"
+
+              except urllib.error.HTTPError as e:
+                  return f"{name}: HTTP {e.code}"
+              except Exception as e:
+                  return f"{name}: {type(e).__name__}"
+
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              results = list(pool.map(check, sources))
+
+          report = "\n".join(results)
+          print(report)
+
+          try:
+              token = os.environ["BOT_TOKEN"]
+              chat = os.environ["CHAT_ID"]
+              url = "https://api.telegram.org/bot" + token + "/sendMessage"
+              payload = json.dumps({
+                  "chat_id": chat,
+                  "text": "Source diagnostics:\n\n" + report
+              }).encode()
+
               req = urllib.request.Request(
-                  url,
-                  data=json.dumps(payload).encode(),
+                  url, data=payload,
                   headers={"Content-Type": "application/json"}
               )
               with urllib.request.urlopen(req, timeout=20) as r:
-                  result = json.load(r)
-              if not result.get("ok"):
-                  raise RuntimeError()
-              return result["result"]
+                  if not json.load(r).get("ok"):
+                      raise RuntimeError()
 
-          def main():
-              chat_id = os.environ.get("CHAT_ID")
-              if chat_id:
-                  api("sendMessage", {
-                      "chat_id": chat_id,
-                      "text": "Test polaczenia: OK."
-                  })
-                  return
-
-              code = os.environ.get("PAIR_CODE", "")
-              if len(code) < 16:
-                  raise RuntimeError()
-
-              updates = api("getUpdates", {
-                  "limit": 100,
-                  "timeout": 0
-              })
-
-              matches = set()
-              for update in updates:
-                  msg = update.get("message", {})
-                  chat = msg.get("chat", {})
-                  if chat.get("type") == "private":
-                      if hmac.compare_digest(
-                          msg.get("text", "").encode(),
-                          ("/pair " + code).encode()
-                      ):
-                          matches.add(chat["id"])
-
-              if len(matches) != 1:
-                  print("Pairing not found or ambiguous.")
-                  return False
-
-              chat_id = matches.pop()
-              api("sendMessage", {
-                  "chat_id": chat_id,
-                  "text": "Pairing OK. TELEGRAM_CHAT_ID: " + str(chat_id)
-              })
-              return True
-
-          try:
-              if main() is False:
-                  raise RuntimeError()
-              print("Connection OK.")
+              print("Telegram OK")
           except Exception:
-              print("Connection failed.")
+              print("Telegram FAILED")
               raise SystemExit(1)
           PY
