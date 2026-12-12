@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from landed_cost import shipping_limit
 from notification_memory import Memory
 
-VERSION = "2.5"
+VERSION = "2.6"
 SOURCES = [
     ("PL", "https://www.pepper.pl", "/nowe", "PLN"),
     ("DE", "https://www.mydealz.de", "/new", "EUR"),
@@ -172,9 +172,10 @@ def shipping_cost(item):
     shipping = item.get("shipping")
     if not isinstance(shipping, dict):
         return None
-    if shipping.get("isFree") in (True, 1):
-        return 0.0
     cost = numeric(shipping.get("price"))
+    if shipping.get("isFree") in (True, 1):
+        # Conflicting portal fields are not evidence of free delivery.
+        return 0.0 if shipping.get("price") is None or cost == 0 else None
     return cost if cost and cost > 0 else None
 
 def discount(price, ref):
@@ -224,6 +225,9 @@ def select(items, country, observations=None):
         savings = (ref - (estimated if estimated is not None else price)
                    if ref and price is not None else 0)
         floor = 500 if country == "PL" else 120
+        if price is None or price <= 0:
+            stats["missing"] += 1
+            continue
         if not flag and (basis is None or (basis < 50 and not (basis >= 30 and savings >= floor))):
             stats["missing" if gross is None else "below"] += 1
             continue
