@@ -34,6 +34,18 @@ def scan(run, head, fetch, now):
                if (m := re.fullmatch(r"Authenticated observations from ([1-9][0-9]*)-1", name))]
     started = parse_timestamp(steps["Scheduled observation scan"]["started_at"])
     finished = parse_timestamp(run["updated_at"])
+    ordered = ["Restore opaque observations", "Scheduled observation scan"]
+    ordered += [name for name in steps if re.fullmatch(r"Authenticated observations from ([1-9][0-9]*)-1", name)]
+    if SAVE in steps:
+        ordered.append(SAVE)
+    previous = None
+    for name in ordered:
+        step = steps[name]
+        begin = parse_timestamp(step["started_at"])
+        end = parse_timestamp(step["completed_at"])
+        if not begin <= end <= finished or (previous is not None and begin < previous):
+            raise ValueError("inconsistent observation step chronology")
+        previous = end
     if not started <= finished <= now:
         raise ValueError("inconsistent scan chronology")
     return dict(id=run["id"], event=run["event"], saved=SAVE in steps,
