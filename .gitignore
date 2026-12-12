@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Private local material — never commit or force-add
+.private/
+.state/
+private-instructions/
+private-state/
+AGENTS.private.md
+CLAUDE.private.md
+PRIVATE-*.md
+Regula-generalna*.txt
+Prywatna_konfiguracja_AI*.zip
+.env.*

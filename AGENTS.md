@@ -19,3 +19,6 @@ Before reporting, ask: is the user's outcome achieved, evidence current, alterna
 
 ## Cross-agent handoff
 Read these three project files on every new session. Use one writer at a time; other agents review independently. Codex may use a persistent Goal based on PLANS.md; availability is not assumed. ChatGPT coordinates and verifies, GitHub is the canonical shared record, Actions executes tests. A reviewer can challenge assumptions without changing code.
+
+## Public/private boundary
+Read PRIVACY.md before preparing any commit, issue, pull request or log. The public repository contains only project-safe technical instructions, code, synthetic tests and aggregate evidence. Full personal instructions, user-specific project notes, raw data and credentials stay outside the public worktree. Load private instructions only from the user's authorized private configuration; never copy them into public files or output. If they cannot be loaded, do not claim compliance with them. Claude and Codex use this same public protocol. Check the proposed diff before publication; path-based CI is a backup, not permission to publish sensitive contents.
