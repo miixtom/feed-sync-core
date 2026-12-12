@@ -38,15 +38,16 @@ export async function tick(env, fetcher = fetch, now = Date.now()) {
     "X-GitHub-Api-Version": "2022-11-28",
     "Content-Type": "application/json",
   };
+  // Workers support manual without compatibility flags. Both ok checks reject 3xx.
   const response = await fetcher(API + "/runs?branch=main&per_page=30", {
-    headers, redirect: "error",
+    headers, redirect: "manual",
   });
   if (!response.ok) throw new Error("GitHub read failed: " + response.status);
   const data = await response.json();
   const decision = decide(data.workflow_runs, now);
   if (decision !== "dispatch") return decision;
   const result = await fetcher(API + "/dispatches", {
-    method: "POST", headers, redirect: "error",
+    method: "POST", headers, redirect: "manual",
     body: JSON.stringify({ref:"main",inputs:{mode:"observe"}}),
   });
   if (!result.ok) throw new Error("GitHub dispatch failed: " + result.status);
