@@ -7,6 +7,14 @@ Empty extraction or no titled positive-price records fails the check. A successf
 scan with zero candidates only describes those pages. Neither the age of listings
 nor wider market coverage is established by HTTP success.
 
+The push smoke test reports the newest explicit portal publication age in
+15-minute and one-hour bands. The dated fraction covers unique extracted
+threads with usable publication times, excluding ambiguous records from the
+numerator. Missing, future, conflicting and timezone-naive timestamps cannot
+establish freshness. A recent publication need not be a candidate. The priced
+count follows activity, locality and content filters and precedes discount
+selection. Candidate counts do not measure verified deals or precision.
+
 Amazon PL/DE are possible destinations of portal links. No direct Amazon feed,
 API entitlement or permission for bulk collection has been established. No direct
 Amazon discovery is enabled. Only use permitted public pages. Stop on access

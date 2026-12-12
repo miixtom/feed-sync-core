@@ -12,7 +12,7 @@
 
 ## Priority 2 — higher user value
 - [ ] Improve cross-listing deduplication / variant or pack-size matching only when supported by reliable evidence.
-- [ ] Review source freshness and coverage; distinguish no deals from source failure.
+- [x] Review source freshness and coverage; distinguish no deals from source failure.
 - [ ] Measure reduced false positives, not commits or version numbers.
 
 ## Completion

@@ -1,6 +1,21 @@
 # Project checkpoint — historical, recheck before use
 
-## Evidence at 2026-12-12T08:56:17Z
+## Evidence at 2026-12-12T09:01:03Z
+
+- Public main 0b9ef977a7f31097227bad0cd004f74b331b4cf7, push 48955329689.
+  Regression and live smoke steps passed. Local discovery passed 51 tests.
+  Previous 1ed15e7 / 48955234396 also passed both steps.
+- On both new-listings pages 30 of 33 extracted threads had usable publication
+  dates and the newest was within 15 minutes. After initial filters PL had 29
+  priced records and 3 candidates, DE 21 and 6. These samples overlap and
+  cannot establish individual candidate freshness or market-wide coverage.
+- Corrected false exclusions of laptops and e-readers with six hardware and
+  four digital regression examples. Independent labels for false-positive
+  measurement remain unavailable. Local PL/DE access still failed.
+- Active workflow, public non-fork main, zero scheduled runs. No measured gaps
+  or verified cache continuity. First scheduled run remains an external dependency.
+
+## Earlier evidence at 2026-12-12T08:56:17Z
 
 - Public main: 804dfb4dd52f321cdf48a44e99c3d4e45b9876b4. Push 48954913538
   passed regression and live PL/DE smoke steps. Local discovery passed 48 tests.
