@@ -21,7 +21,7 @@ def jobs(path):
         names.append("Authenticated observations from 1-1")
     if i == 4:
         names = ["Private diagnostics"]
-    steps = [dict(name=n, conclusion="success", started_at=f"2026-12-12T10:{i*5:02}:00Z")
+    steps = [dict(name=n, conclusion="success", started_at=f"2026-12-12T10:{i*5:02}:00Z", completed_at=f"2026-12-12T10:{i*5:02}:00Z")
              for n in names]
     return {"jobs": [dict(conclusion="success", steps=steps)]}
 
@@ -76,3 +76,11 @@ class ScanTests(unittest.TestCase):
         with patch("scan_status.get_json", side_effect=responses), patch("sys.stdout", new_callable=StringIO) as out:
             self.assertEqual(main(), 2)
             self.assertEqual(out.getvalue().strip(), '{"status":"unknown"}')
+
+    def test_authentication_before_scan_end_rejected(self):
+        def invalid_jobs(path):
+            data = jobs(path)
+            data["jobs"][0]["steps"][1]["completed_at"] = "2026-12-12T10:10:15Z"
+            return data
+        with self.assertRaises(ValueError):
+            report("abc", [run(2)], invalid_jobs, NOW)
