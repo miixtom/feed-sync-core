@@ -1,40 +1,96 @@
-import os, json, re, html, math
+"""Public deal discovery. Portal values are evidence, not verified market prices."""
+import argparse
+import html
+import json
+import math
+import os
+import re
+import time
 import urllib.request
-from urllib.error import HTTPError
-from urllib.parse import urlsplit, parse_qs
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit, urljoin, parse_qs, urlunsplit
 from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor
+
+VERSION = "2.2"
+SOURCES = [
+    ("PL", "https://www.pepper.pl", "/nowe", "PLN"),
+    ("DE", "https://www.mydealz.de", "/new", "EUR"),
+]
+PORTALS = {"pepper.pl", "www.pepper.pl", "path.pepper.pl",
+           "mydealz.de", "www.mydealz.de", "path.mydealz.de"}
+SHOPS = {"amazon.pl", "www.amazon.pl", "amazon.de", "www.amazon.de",
+         "ibood.com", "www.ibood.com", "allegro.pl", "www.allegro.pl"}
+REDIRECTS = {301, 302, 303, 307, 308}
+MAX_BODY = 10_000_000
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
 
-opener = urllib.request.build_opener(NoRedirect())
+def safe(url, allowed=None):
+    try:
+        p = urlsplit(url)
+        return bool(p.scheme == "https" and p.hostname and not p.username
+                    and not p.password and p.port in (None, 443)
+                    and (allowed is None or p.hostname in allowed))
+    except (ValueError, TypeError):
+        return False
 
-def fetch(url, follow=False):
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "feed-sync-core/2.1"}
-    )
+def request(url, allowed, retries=1):
+    """No automatic redirect, no requests to arbitrary merchant hosts."""
+    if not safe(url, allowed):
+        raise ValueError("Disallowed URL")
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(
+                url, headers={"User-Agent": "feed-sync-core/" + VERSION})
+            with urllib.request.build_opener(NoRedirect()).open(req, timeout=15) as r:
+                body = r.read(MAX_BODY + 1)
+                if len(body) > MAX_BODY:
+                    raise ValueError("Response too large")
+                return r.status, "", body.decode("utf-8", errors="replace")
+        except HTTPError as e:
+            status = e.code
+            location = e.headers.get("Location", "")
+            retry_after = e.headers.get("Retry-After")
+            e.close()
+            # Do not retry access denials or rate limits.
+            if status in {500, 502, 503, 504} and attempt < retries and not retry_after:
+                time.sleep(1)
+                continue
+            return status, location, ""
+        except (URLError, TimeoutError):
+            if attempt == retries:
+                raise
+            time.sleep(1)
 
-    handler = (
-        urllib.request.urlopen
-        if follow else opener.open
-    )
-
-    with handler(req, timeout=20) as r:
-        return r.read(10000000).decode(
-            "utf-8", errors="replace"
-        )
+def fetch_page(url, allowed):
+    seen = set()
+    for _ in range(5):
+        if url in seen or not safe(url, allowed):
+            return 0, ""
+        seen.add(url)
+        status, location, body = request(url, allowed)
+        if status in REDIRECTS and location:
+            url = urljoin(url, location)
+            continue
+        return status, body
+    return 0, ""
 
 def numeric(value):
-    try:
-        if isinstance(value, bool):
-            return None
-        n = float(value)
-        return n if math.isfinite(n) and n >= 0 else None
-    except (ValueError, TypeError):
+    if isinstance(value, bool):
         return None
+    try:
+        n = float(value)
+        return n if math.isfinite(n) and 0 <= n <= 100_000_000 else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+def clean(value):
+    if not isinstance(value, str):
+        return ""
+    return " ".join(html.unescape(re.sub(r"<[^>]*>", " ", value)).split())
 
 class Extractor(HTMLParser):
     def __init__(self):
@@ -47,18 +103,14 @@ class Extractor(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "script":
             self.script = True
-            self.jsonld = (
-                dict(attrs).get("type")
-                == "application/ld+json"
-            )
-        for key, value in attrs:
+            self.jsonld = dict(attrs).get("type") == "application/ld+json"
+        for _, value in attrs:
             if value and "nextBestPrice" in value:
                 self.data.append(value)
 
     def handle_endtag(self, tag):
         if tag == "script":
-            self.script = False
-            self.jsonld = False
+            self.script = self.jsonld = False
 
     def handle_data(self, data):
         if self.script and "nextBestPrice" in data:
@@ -69,406 +121,300 @@ class Extractor(HTMLParser):
 def walk(value, depth=0):
     if depth > 30:
         return
-
     if isinstance(value, dict):
         yield value
         for child in value.values():
             yield from walk(child, depth + 1)
-
     elif isinstance(value, list):
         for child in value:
             yield from walk(child, depth + 1)
-
-    elif isinstance(value, str):
-        if value.lstrip().startswith(("{", "[")):
-            try:
-                yield from walk(
-                    json.loads(value), depth + 1
-                )
-            except Exception:
-                pass
-
-def records(data):
-    try:
-        yield from walk(json.loads(data))
-        return
-    except Exception:
-        pass
-
-    decoder = json.JSONDecoder()
-
-    for m in list(re.finditer(
-        r'\{\s*"', data
-    ))[:3000]:
+    elif isinstance(value, str) and value.lstrip().startswith(("{", "[")):
         try:
-            obj, _ = decoder.raw_decode(
-                data, m.start()
-            )
-            yield from walk(obj)
-        except Exception:
+            yield from walk(json.loads(value), depth + 1)
+        except (ValueError, RecursionError):
             pass
 
-def safe(url):
-    try:
-        p = urlsplit(url)
-        return (
-            p.scheme == "https"
-            and p.hostname
-            and not p.username
-            and not p.password
-            and p.port in (None, 443)
-        )
-    except Exception:
-        return False
+def records(data):
+    for variant in (data, html.unescape(data)):
+        try:
+            yield from walk(json.loads(variant))
+            return
+        except (ValueError, RecursionError):
+            pass
+    decoder = json.JSONDecoder()
+    for m in list(re.finditer(r'\{\s*"', data))[:3000]:
+        try:
+            obj, _ = decoder.raw_decode(data, m.start())
+            yield from walk(obj)
+        except (ValueError, RecursionError):
+            pass
 
-def resolve(base, ident):
-    try:
-        fetch(
-            base + "/visit/threadmain/" + ident,
-            follow=False
-        )
+def extract_items(body):
+    parser = Extractor()
+    parser.feed(body)
+    items = {}
+    for data in parser.data:
+        for x in records(data):
+            if not all(k in x for k in ("threadId", "price", "nextBestPrice")):
+                continue
+            ident = str(x["threadId"])
+            if re.fullmatch(r"[0-9]{1,15}", ident):
+                if ident not in items or len(x) > len(items[ident]):
+                    items[ident] = x
+    return items
 
-    except HTTPError as e:
-        if e.code not in (301, 302, 303, 307, 308):
-            return None
+def shipping_cost(item):
+    shipping = item.get("shipping")
+    if not isinstance(shipping, dict):
+        return None
+    if shipping.get("isFree") in (True, 1):
+        return 0.0
+    cost = numeric(shipping.get("price"))
+    return cost if cost and cost > 0 else None
 
-        location = e.headers.get("Location", "")
-        urls = []
+def discount(price, ref):
+    if price is None or ref is None or ref <= 0 or price >= ref:
+        return None
+    return 100 * (1 - price / ref)
 
-        for values in parse_qs(
-            urlsplit(location).query
-        ).values():
-            for value in values:
-                if safe(value):
-                    p = urlsplit(value)
+def select(items, country):
+    stats = dict(expired=0, unknown=0, local=0, digital=0, missing=0, below=0)
+    candidates = []
+    for ident, x in items.items():
+        status = str(x.get("status", "")).lower()
+        if x.get("isExpired") is True or status == "expired":
+            stats["expired"] += 1
+            continue
+        if x.get("isExpired") is not False and status != "activated":
+            stats["unknown"] += 1
+            continue
+        if x.get("isLocal") in (True, 1):
+            stats["local"] += 1
+            continue
+        title = clean(x.get("title"))
+        if not title:
+            stats["missing"] += 1
+            continue
+        # Avoid broad filters that would discard physical Apple TV or streaming hardware.
+        if re.search(r"mcdonald|kinoticket|steam key|e-?book|"
+                     r"film.*(?:apple\s*tv|prime\s*video)|"
+                     r"(?:apple\s*tv|prime\s*video).*(?:film|thriller|4k.*adventskalender)",
+                     title, re.I):
+            stats["digital"] += 1
+            continue
+        price = numeric(x.get("price"))
+        ref = numeric(x.get("nextBestPrice"))
+        shipping = shipping_cost(x)
+        gross = discount(price, ref)
+        flag = bool(re.search(r"preisfehler|błąd cenowy|blad cenowy|"
+                              r"price error|preisirrtum|błąd walutowy",
+                              title, re.I))
+        # Never assume free international delivery. PL shipping is a portal estimate.
+        estimated = price + shipping if country == "PL" and price is not None and shipping is not None else None
+        net = discount(estimated, ref)
+        basis = net if estimated is not None else gross
+        # Keep high absolute savings in addition to strong percentage discounts.
+        savings = (ref - (estimated if estimated is not None else price)
+                   if ref and price is not None else 0)
+        floor = 500 if country == "PL" else 120
+        if not flag and (basis is None or (basis < 50 and not (basis >= 30 and savings >= floor))):
+            stats["missing" if gross is None else "below"] += 1
+            continue
+        candidates.append(dict(id=ident, title=title, price=price, ref=ref,
+                               shipping=shipping, estimated=estimated, gross=gross,
+                               net=net, flag=flag, country=country))
+    candidates.sort(key=lambda x: (x["flag"], x["net"] if x["net"] is not None
+                                    else x["gross"] or 0), reverse=True)
+    return candidates, stats
 
-                    if (
-                        not p.hostname.endswith((
-                            "pepper.pl", "mydealz.de"
-                        ))
-                        and p.path not in ("", "/")
-                    ):
-                        urls.append(value)
-
-        return urls[0] if urls else None
-
-    except Exception:
-        pass
-
+def direct_product(url):
+    """Recognize known product paths and discard tracking query/fragment only for them."""
+    if not safe(url, SHOPS):
+        return None
+    p = urlsplit(url)
+    host = p.hostname
+    if host in {"www.amazon.pl", "amazon.pl", "www.amazon.de", "amazon.de"}:
+        m = re.search(r"/(?:dp|gp/product)/([A-Z0-9]{10})(?:/|$)", p.path)
+        if m:
+            return "https://www." + host.removeprefix("www.") + "/dp/" + m.group(1)
+    elif host in {"allegro.pl", "www.allegro.pl"}:
+        if re.fullmatch(r"/oferta/[^/]+-[0-9]+/?", p.path):
+            return urlunsplit(("https", "allegro.pl", p.path, "", ""))
+    elif host in {"www.ibood.com", "ibood.com"}:
+        if re.search(r"/o/[^/]+/[0-9]+/?$", p.path):
+            return urlunsplit(("https", "www.ibood.com", p.path, "", ""))
     return None
 
-allowed = {
-    "www.amazon.pl", "amazon.pl",
-    "www.amazon.de", "amazon.de",
-    "www.ibood.com", "ibood.com",
-    "allegro.pl", "www.allegro.pl"
-}
+def resolve(base, ident):
+    if not re.fullmatch(r"[0-9]{1,15}", ident):
+        return None, "invalid"
+    url = base + "/visit/threadmain/" + ident
+    seen = set()
+    other_host = None
+    for _ in range(4):
+        if url in seen or not safe(url, PORTALS):
+            break
+        seen.add(url)
+        status, location, _ = request(url, PORTALS, retries=0)
+        if status not in REDIRECTS or not location:
+            break
+        target = urljoin(url, location)
+        values = [target]
+        for group in parse_qs(urlsplit(target).query, max_num_fields=100).values():
+            values.extend(group)
+        for value in values:
+            direct = direct_product(value)
+            if direct:
+                return direct, urlsplit(direct).hostname
+            if safe(value) and urlsplit(value).hostname not in PORTALS:
+                other_host = "other"
+        url = target
+    return None, other_host or "unresolved"
 
-def shop_check(url, price, currency):
-    if not url or not safe(url):
-        return "Brak adresu"
-
-    host = urlsplit(url).hostname
-
-    if host not in allowed:
-        return "Sklep poza lista testowa"
-
-    try:
-        body = fetch(url, follow=False)
-
-        if re.search(
-            r'validateCaptcha|Robot Check|'
-            r'automated access to amazon data',
-            body, re.I
-        ):
-            return "Blokada automatycznego dostepu"
-
-        parser = Extractor()
-        parser.feed(body)
-
-        found = []
-
-        for data in parser.ld:
-            try:
-                for node in walk(json.loads(data)):
-                    kind = str(node.get("@type", ""))
-
-                    if kind not in (
-                        "Offer",
-                        "https://schema.org/Offer"
-                    ):
+def shop_evidence(body, expected, currency):
+    if re.search(r"validateCaptcha|Robot Check|automated access to amazon data", body, re.I):
+        return "blocked"
+    parser = Extractor()
+    parser.feed(body)
+    # Restrict to explicit Product-associated Offer, reject ambiguous variants.
+    found = []
+    for data in parser.ld:
+        try:
+            for node in walk(json.loads(data)):
+                if node.get("@type") not in ("Product", "https://schema.org/Product"):
+                    continue
+                offers = node.get("offers", [])
+                if isinstance(offers, dict):
+                    offers = [offers]
+                if not isinstance(offers, list):
+                    continue
+                for offer in offers:
+                    if not isinstance(offer, dict) or offer.get("@type") not in ("Offer", "https://schema.org/Offer"):
                         continue
+                    p = numeric(offer.get("price"))
+                    if p is not None and offer.get("priceCurrency") == currency:
+                        found.append((p, str(offer.get("availability", ""))))
+        except (ValueError, RecursionError):
+            continue
+    if not found:
+        return "no_structured_offer"
+    if len(found) != 1:
+        return "ambiguous"
+    price, availability = found[0]
+    if availability not in ("InStock", "https://schema.org/InStock", "http://schema.org/InStock"):
+        return "stock_unconfirmed"
+    if expected is None or abs(price - expected) > 0.02:
+        return "price_mismatch"
+    return "price_stock_signal"  # NOT proof of exact variant, shipping or fair market value.
 
-                    p = numeric(node.get("price"))
-                    c = node.get("priceCurrency")
-                    a = str(
-                        node.get("availability", "")
-                    )
+def shop_check(url, expected, currency, denied):
+    if not url:
+        return "unresolved"
+    host = urlsplit(url).hostname
+    if host in denied:
+        return "blocked_this_run"
+    try:
+        status, body = fetch_page(url, {host})
+        if status in (401, 403, 429):
+            denied.add(host)
+            return "HTTP " + str(status)
+        if status != 200:
+            return "HTTP " + str(status)
+        result = shop_evidence(body, expected, currency)
+        if result == "blocked":
+            denied.add(host)
+        return result
+    except (URLError, TimeoutError, ValueError):
+        return "network_or_parse_error"
 
-                    if p is not None and c == currency:
-                        found.append((p, a))
-
-            except Exception:
-                pass
-
-        if not found:
-            return "Brak jednoznacznych danych cenowych"
-
-        prices = {p for p, a in found}
-
-        if len(prices) != 1:
-            return "Wiele cen lub wariantow"
-
-        actual = prices.pop()
-
-        if not any(
-            a.endswith("/InStock") or a == "InStock"
-            for p, a in found
-        ):
-            return (
-                "Cena " + str(actual)
-                + "; brak potwierdzenia stanu"
-            )
-
-        if (
-            price is not None
-            and abs(actual - price) <= 0.02
-        ):
-            return "Cena zgodna; dostawa niezweryfikowana"
-
-        return (
-            "Cena sklepu: "
-            + str(actual) + " " + currency
-        )
-
-    except HTTPError as e:
-        return "HTTP " + str(e.code)
-
-    except Exception as e:
-        return type(e).__name__
+def fmt(value, currency=""):
+    return "?" if value is None else f"{value:.2f} {currency}".strip()
 
 def collect(source):
     country, base, path, currency = source
+    status, body = fetch_page(base + path, PORTALS)
+    if status != 200:
+        return {"country": country, "ok": False, "reason": "HTTP " + str(status)}
+    items = extract_items(body)
+    if not items:
+        return {"country": country, "ok": False, "reason": "no_records"}
+    candidates, stats = select(items, country)
+    return dict(country=country, base=base, currency=currency, ok=True,
+                records=len(items), candidates=candidates, stats=stats)
 
+def collect_safe(source):
     try:
-        parser = Extractor()
-
-        parser.feed(
-            fetch(base + path, follow=True)
-        )
-
-        items = {}
-
-        for data in parser.data:
-            for x in records(data):
-
-                if not all(
-                    k in x for k in (
-                        "threadId",
-                        "price",
-                        "nextBestPrice"
-                    )
-                ):
-                    continue
-
-                ident = str(x["threadId"])
-
-                if ident.isdigit():
-                    if (
-                        ident not in items
-                        or len(x) > len(items[ident])
-                    ):
-                        items[ident] = x
-
-        candidates = []
-
-        for ident, x in items.items():
-
-            if x.get("isExpired") is True:
-                continue
-
-            if (
-                x.get("isExpired") is not False
-                and x.get("status") != "Activated"
-            ):
-                continue
-
-            if x.get("isLocal") in (True, 1):
-                continue
-
-            title = html.unescape(
-                str(x.get("title", ""))
-            )
-
-            title = " ".join(
-                re.sub(r"<[^>]*>", " ", title).split()
-            )
-
-            if re.search(
-                r"mcdonald|apple\s*tv|prime\s*video|"
-                r"kinoticket|streaming|steam key|ebook",
-                title, re.I
-            ):
-                continue
-
-            price = numeric(x.get("price"))
-            ref = numeric(x.get("nextBestPrice"))
-
-            shipping = x.get("shipping")
-            delivery = None
-
-            if isinstance(shipping, dict):
-
-                if shipping.get("isFree") in (True, 1):
-                    delivery = 0.0
-
-                else:
-                    delivery = numeric(
-                        shipping.get("price")
-                    )
-
-                    if delivery == 0:
-                        delivery = None
-
-            discount = 0
-
-            if (
-                price is not None
-                and ref
-                and price < ref
-            ):
-                discount = 100 * (1 - price / ref)
-
-            flag = bool(re.search(
-                r"preisfehler|błąd cenowy|"
-                r"price error|preisirrtum|"
-                r"błąd walutowy",
-                title, re.I
-            ))
-
-            if discount < 50 and not flag:
-                continue
-
-            candidates.append((
-                flag, discount, ident, title,
-                price, ref, delivery
-            ))
-
-        candidates.sort(
-            key=lambda x: (x[0], x[1]),
-            reverse=True
-        )
-
-        report = [
-            country,
-            "Rekordy: " + str(len(items)),
-            "Kandydaci: " + str(len(candidates))
-        ]
-
-        for flag, discount, ident, title, price, ref, delivery in candidates[:4]:
-
-            target = resolve(base, ident)
-
-            report.extend([
-                "",
-                title[:150],
-                "ID: " + ident,
-                "Cena portalu: " + str(price) + " " + currency,
-                "Porownawcza: " + str(ref),
-                f"Rabat portalu: {discount:.1f}%",
-                "Dostawa wg portalu: " + str(delivery),
-                "Adres odzyskany: " + str(bool(target)),
-                "Sklep: " + (
-                    urlsplit(target).hostname
-                    if target else "?"
-                ),
-                "Kontrola: " + shop_check(
-                    target, price, currency
-                )
-            ])
-
-            if (
-                price is not None
-                and delivery is not None
-            ):
-                total = price + delivery
-
-                report.append(
-                    f"Suma gdy dostawa osobno: {total:.2f} {currency}"
-                )
-
-                if ref and total < ref:
-                    net_discount = 100 * (
-                        1 - total / ref
-                    )
-
-                    report.append(
-                        f"Rabat po dostawie: {net_discount:.1f}%"
-                    )
-
-            if country == "DE":
-                report.append(
-                    "Dostawa do PL: NIEPOTWIERDZONA"
-                )
-
-        return "\n".join(report)
-
-    except HTTPError as e:
-        return country + ": HTTP " + str(e.code)
-
+        return collect(source)
     except Exception as e:
-        return country + ": " + type(e).__name__
+        return {"country": source[0], "ok": False, "reason": type(e).__name__}
 
-sources = [
-    (
-        "PL",
-        "https://www.pepper.pl",
-        "/nowe",
-        "PLN"
-    ),
-    (
-        "DE",
-        "https://www.mydealz.de",
-        "/new",
-        "EUR"
-    )
-]
+def report(results, inspect=True):
+    lines = ["KOLEKTOR " + VERSION + " | DIAGNOSTYKA",
+             "Ceny porownawcze portalu nie sa niezalezna weryfikacja.",
+             "Zweryfikowane okazje: 0 (brak niezaleznego zrodla ceny i dostawy)."]
+    denied = set()
+    for result in results:
+        lines.extend(["", result["country"]])
+        if not result["ok"]:
+            lines.append("BLAD ZRODLA: " + result["reason"])
+            continue
+        lines.append("Rekordy: " + str(result["records"]))
+        lines.append("Kandydaci: " + str(len(result["candidates"])))
+        lines.append("Filtry: " + ", ".join(f"{k}={v}" for k, v in result["stats"].items()))
+        if not inspect:
+            continue
+        c = result["currency"]
+        for item in result["candidates"][:5]:
+            try:
+                url, host = resolve(result["base"], item["id"])
+                check = shop_check(url, item["price"], c, denied)
+            except Exception:
+                host, check = "unresolved", "error"
+            lines.extend(["", item["title"][:140],
+                          "ID: " + item["id"] + " | " + host,
+                          "Cena: " + fmt(item["price"], c) + " / por.: " + fmt(item["ref"], c),
+                          "Rabat portalu: " + fmt(item["gross"], "%"),
+                          "Dostawa wg portalu: " + fmt(item["shipping"], c),
+                          "Kontrola sklepu: " + check])
+            if item["estimated"] is not None:
+                lines.append("Szacunek z dostawa: " + fmt(item["estimated"], c) +
+                             " | rabat: " + fmt(item["net"], "%"))
+            if result["country"] == "DE":
+                lines.append("Dostawa do PL: NIEPOTWIERDZONA")
+    return "\n".join(lines)
 
-with ThreadPoolExecutor(max_workers=2) as pool:
-    results = list(pool.map(collect, sources))
+def send(text):
+    token = os.environ.get("BOT_TOKEN", "")
+    chat = os.environ.get("CHAT_ID", "")
+    if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token) or not re.fullmatch(r"[0-9]+", chat):
+        raise ValueError("Missing or invalid notification configuration")
+    # Keep secrets, product details and response bodies out of Actions logs.
+    for i in range(0, len(text), 3500):
+        req = urllib.request.Request(
+            "https://api.telegram.org/bot" + token + "/sendMessage",
+            data=json.dumps({"chat_id": chat, "text": text[i:i+3500],
+                             "link_preview_options": {"is_disabled": True}}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            if not json.load(r).get("ok"):
+                raise RuntimeError("Notification failed")
 
-report = (
-    "TEST KOLEKTORA 2.1\n"
-    "Tylko diagnostyka - nie alert zakupowy\n\n"
-    + "\n\n".join(results)
-)
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scan-only", action="store_true", help="No Telegram; aggregate source health only")
+    args = parser.parse_args()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(collect_safe, SOURCES))
+    for result in results:
+        print(result["country"], "OK" if result["ok"] else "FAILED",
+              "records", result.get("records", 0), "candidates", len(result.get("candidates", [])))
+    if not args.scan_only:
+        try:
+            send(report(results))
+        except Exception:
+            print("Notification failed")
+            return 1
+    return 0 if all(r["ok"] for r in results) else 1
 
-try:
-    token = os.environ["BOT_TOKEN"]
-
-    req = urllib.request.Request(
-        "https://api.telegram.org/bot"
-        + token + "/sendMessage",
-        data=json.dumps({
-            "chat_id": os.environ["CHAT_ID"],
-            "text": report[:3900],
-            "link_preview_options": {
-                "is_disabled": True
-            }
-        }).encode(),
-        headers={
-            "Content-Type": "application/json"
-        }
-    )
-
-    with urllib.request.urlopen(
-        req, timeout=20
-    ) as r:
-        if not json.load(r).get("ok"):
-            raise RuntimeError()
-
-    print("Collection completed")
-
-except Exception:
-    print("Notification failed")
-    raise SystemExit(1)
+if __name__ == "__main__":
+    raise SystemExit(main())
