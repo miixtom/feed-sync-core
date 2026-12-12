@@ -36,8 +36,26 @@ jobs:
           python3 -m py_compile collector.py notification_memory.py landed_cost.py
           python3 -m unittest discover -q
       - name: Live source smoke test
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'push'
         run: python3 source/collector.py --scan-only
+      - name: Restore opaque observations
+        if: github.event_name == 'schedule'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .state/observations.json
+          key: observations-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: observations-v1-
+      - name: Scheduled observation scan
+        if: github.event_name == 'schedule'
+        env:
+          OBSERVATION_SECRET: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: python3 source/collector.py --scan-only --observe-state .state/observations.json
+      - name: Persist opaque observations
+        if: github.event_name == 'schedule' && success()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: .state/observations.json
+          key: observations-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Private diagnostics
         if: github.event_name == 'workflow_dispatch'
         env:
