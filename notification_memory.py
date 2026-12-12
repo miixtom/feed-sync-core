@@ -82,4 +82,5 @@ class Memory:
         if self.eligible(source, ident, price):
             self.mark_sent(source, ident, price)
             return "lower_band"
+        self.entries[opaque]["day"] = self.day
         return "unchanged"
