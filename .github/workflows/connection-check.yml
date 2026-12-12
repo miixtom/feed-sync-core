@@ -2,11 +2,22 @@ name: Connection check
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - collector.py
+      - notification_memory.py
+      - test_*.py
+      - .github/workflows/connection-check.yml
 
 permissions: {}
+concurrency:
+  group: feed-check-main
+  cancel-in-progress: false
 
 jobs:
   collect:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -16,8 +27,16 @@ jobs:
           git -C source remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git -C source fetch --depth=1 origin "$GITHUB_SHA"
           git -C source checkout --detach FETCH_HEAD
-          python3 -m py_compile source/collector.py
-      - name: Feed processing
+      - name: Regression tests
+        working-directory: source
+        run: |
+          python3 -m py_compile collector.py notification_memory.py
+          python3 -m unittest discover -q
+      - name: Live source smoke test
+        if: github.event_name == 'push'
+        run: python3 source/collector.py --scan-only
+      - name: Private diagnostics
+        if: github.event_name == 'workflow_dispatch'
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
