@@ -61,3 +61,33 @@ class CandidateIntegrity(unittest.TestCase):
                 send.assert_not_called()
                 for value in ("private-id", "123.45", "test-only-secret-key"):
                     self.assertNotIn(value, state.read_text() + log.getvalue())
+
+    def test_variant_evidence(self):
+        import json
+        from collector import shop_evidence
+        offer = dict(price=100, priceCurrency="PLN", availability="InStock",
+                     **{"@type": "Offer"})
+        product = {"@type": "Product", "asin": "B000000001", "offers": offer}
+        def signal(data):
+            body = '<script type="application/ld+json">' + json.dumps(data) + '</script>'
+            return shop_evidence(body, 100, "PLN", "B000000001")
+        self.assertEqual(signal(product), "asin_price_stock_signal")
+        self.assertEqual(signal(dict(product, asin="B000000002")), "variant_mismatch")
+        self.assertEqual(signal(dict(product, asin=None)), "variant_unconfirmed")
+        self.assertEqual(signal(dict(product, offers=[offer, dict(offer, priceCurrency="EUR")])),
+                         "ambiguous")
+        self.assertEqual(signal([product, {"@type": "Product"}]), "ambiguous")
+        self.assertEqual(signal(dict(product, offers=dict(offer, price=0))), "no_structured_offer")
+
+    def test_source_coverage(self):
+        from unittest.mock import patch
+        import collector
+        for items, expected in (({}, "no_records"), ({"1": {"price": None}}, "no_usable_records"),
+                                ({"1": dict(title="Test", price=99, nextBestPrice=100,
+                                            isExpired=False)}, None)):
+            with patch.object(collector, "fetch_page", return_value=(200, "")), \
+                 patch.object(collector, "extract_items", return_value=items):
+                result = collector.collect(collector.SOURCES[0])
+                self.assertEqual(result.get("reason"), expected)
+                self.assertEqual(result["ok"], expected is None)
+                self.assertFalse(result.get("candidates"))

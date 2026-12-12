@@ -285,41 +285,53 @@ def resolve(base, ident):
         url = target
     return None, other_host or "unresolved"
 
-def shop_evidence(body, expected, currency):
+def shop_evidence(body, expected, currency, expected_asin=None):
     if re.search(r"validateCaptcha|Robot Check|automated access to amazon data", body, re.I):
         return "blocked"
     parser = Extractor()
     parser.feed(body)
     # Restrict to explicit Product-associated Offer, reject ambiguous variants.
     found = []
+    products = 0
     for data in parser.ld:
         try:
             for node in walk(json.loads(data)):
                 if node.get("@type") not in ("Product", "https://schema.org/Product"):
                     continue
+                products += 1
+                if products > 1 or node.get("hasVariant"):
+                    return "ambiguous"
                 offers = node.get("offers", [])
                 if isinstance(offers, dict):
                     offers = [offers]
                 if not isinstance(offers, list):
                     continue
+                if len(offers) > 1:
+                    return "ambiguous"
                 for offer in offers:
                     if not isinstance(offer, dict) or offer.get("@type") not in ("Offer", "https://schema.org/Offer"):
                         continue
                     p = numeric(offer.get("price"))
-                    if p is not None and offer.get("priceCurrency") == currency:
-                        found.append((p, str(offer.get("availability", ""))))
+                    if p and offer.get("priceCurrency") == currency:
+                        found.append((p, str(offer.get("availability", "")), node.get("asin")))
         except (ValueError, RecursionError):
             continue
     if not found:
         return "no_structured_offer"
     if len(found) != 1:
         return "ambiguous"
-    price, availability = found[0]
+    price, availability, asin = found[0]
+    if expected_asin:
+        if not asin:
+            return "variant_unconfirmed"
+        if asin != expected_asin:
+            return "variant_mismatch"
     if availability not in ("InStock", "https://schema.org/InStock", "http://schema.org/InStock"):
         return "stock_unconfirmed"
     if expected is None or abs(price - expected) > 0.02:
         return "price_mismatch"
-    return "price_stock_signal"  # NOT proof of exact variant, shipping or fair market value.
+    # Even a matching ASIN says nothing about delivery or independent market value.
+    return "asin_price_stock_signal" if expected_asin else "price_stock_signal"
 
 def shop_check(url, expected, currency, denied):
     if not url:
@@ -334,7 +346,13 @@ def shop_check(url, expected, currency, denied):
             return "HTTP " + str(status)
         if status != 200:
             return "HTTP " + str(status)
-        result = shop_evidence(body, expected, currency)
+        asin = None
+        if host in {"www.amazon.pl", "www.amazon.de", "amazon.pl", "amazon.de"}:
+            canonical = direct_product(url)
+            if not canonical:
+                return "variant_unconfirmed"
+            asin = canonical.rsplit("/", 1)[1]
+        result = shop_evidence(body, expected, currency, asin)
         if result == "blocked":
             denied.add(host)
         return result
@@ -352,6 +370,9 @@ def collect(source):
     items = extract_items(body)
     if not items:
         return {"country": country, "ok": False, "reason": "no_records"}
+    if not any(clean(x.get("title")) and numeric(x.get("price")) for x in items.values()):
+        return {"country": country, "ok": False, "reason": "no_usable_records",
+                "records": len(items)}
     observations = []
     candidates, stats = select(items, country, observations)
     return dict(country=country, base=base, currency=currency, ok=True,
@@ -450,7 +471,7 @@ def main():
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(collect_safe, SOURCES))
     for result in results:
-        print(result["country"], "OK" if result["ok"] else "FAILED",
+        print(result["country"], "OK" if result["ok"] else "FAILED " + result["reason"],
               "records", result.get("records", 0), "candidates", len(result.get("candidates", [])))
     if args.observe_state:
         try:

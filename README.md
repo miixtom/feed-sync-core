@@ -1,1 +1,30 @@
 # feed-sync-core
+## Scope of evidence
+
+Run `python3 -m unittest discover -q` and `python3 collector.py --scan-only`.
+The scan checks one new-listings page per country (Pepper PL and mydealz DE).
+Empty extraction or no titled positive-price records fails the check. A successful
+scan with zero candidates only describes those pages. Neither the age of listings
+nor wider market coverage is established by HTTP success.
+
+Amazon PL/DE are possible destinations of portal links. No direct Amazon feed,
+API entitlement or permission for bulk collection has been established. No direct
+Amazon discovery is enabled. Only use permitted public pages. Stop on access
+denial, throttling or challenge pages. Never bypass these controls.
+For Amazon diagnostics a price/stock signal requires a single structured product
+and offer, the linked ASIN, matching currency, availability and a price within
+the diagnostic tolerance. It cannot establish the pack advertised by the portal,
+a comparable independent market price, or actual delivery to Poland.
+
+The purchase and shipping limits in `landed_cost.py` require supplied costs.
+Foreign limits take EUR product and shipping amounts and a PLN reference and
+fixed costs. Missing delivery is unknown. A hypothetical budget does not prove
+that a seller ships to Poland. No purchase alerts are enabled.
+
+Run `python3 project_status.py` for current GitHub evidence. Gaps are minutes
+between creation times of the last ten scheduled runs, newest first, including
+failures. A zero exit code checks push CI and one recent schedule success only.
+For persistence, the latest two schedules must succeed on the same current
+revision, without retries or overlap. The earlier must save and the later must
+authenticate nonempty state from that exact cache. Unchanged state may skip
+saving, leaving this conservative check unverified.

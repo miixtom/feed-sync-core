@@ -8,7 +8,7 @@
 ## Priority 1 — trustworthy deal verification
 - [ ] Verify exact, active product and variant, comparable independent market value, and total cost including delivery to Poland for foreign stores. Do not send unverified leads as purchase alerts.
 - [ ] Document permitted Amazon source availability; do not bypass blocks or use paid APIs.
-- [ ] Verify maximum shipping and maximum purchase-price calculations; hypothetical costs are never delivery evidence.
+- [x] Verify maximum shipping and maximum purchase-price calculations; hypothetical costs are never delivery evidence.
 
 ## Priority 2 — higher user value
 - [ ] Improve cross-listing deduplication / variant or pack-size matching only when supported by reliable evidence.
