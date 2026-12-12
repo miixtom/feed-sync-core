@@ -38,6 +38,11 @@ class ProjectStatusTests(unittest.TestCase):
         self.assertEqual(result["verified_alerts"], "unverified")
         self.assertEqual(result["state_persistence"], "unverified")
 
+    def test_recent_old_revision_is_not_current_monitoring(self):
+        result = assess("current", [run()], [run(sha="old", event="schedule")], NOW)
+        self.assertEqual(result["schedule"], "recent_other_revision")
+        self.assertEqual(result["schedule_head"], "old")
+
     def test_failed_schedule(self):
         result = assess("current", [], [run(event="schedule", conclusion="failure")], NOW)
         self.assertEqual(result["schedule"], "failed")
@@ -45,3 +50,22 @@ class ProjectStatusTests(unittest.TestCase):
     def test_future_timestamp_not_fresh(self):
         result = assess("current", [], [run(event="schedule", created="2026-12-12T09:10:00Z")], NOW)
         self.assertEqual(result["schedule"], "unknown")
+
+    def test_head_moved_during_read_is_unknown(self):
+        from unittest.mock import patch
+        from io import StringIO
+        from project_status import main
+        with patch("project_status.get_json", side_effect=[{"commit":{"sha":"a"}},
+                   {"workflow_runs":[]}, {"workflow_runs":[]}, {"commit":{"sha":"b"}}]), \
+             patch("sys.argv", ["project_status.py"]), patch("sys.stdout", new_callable=StringIO) as out:
+            self.assertEqual(main(), 2)
+            self.assertIn("evidence_unavailable_or_head_changed", out.getvalue())
+
+    def test_network_failure_is_unknown(self):
+        from unittest.mock import patch
+        from io import StringIO
+        from project_status import main
+        with patch("project_status.get_json", side_effect=OSError), \
+             patch("sys.argv", ["project_status.py"]), patch("sys.stdout", new_callable=StringIO) as out:
+            self.assertEqual(main(), 2)
+            self.assertIn('"status":"unknown"', out.getvalue())

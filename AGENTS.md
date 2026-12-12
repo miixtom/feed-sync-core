@@ -13,6 +13,7 @@ Work only within this repository and the authorized goal. Prefer simple, reversi
 5. Update STATE.md with evidence (revision, workflow run, observation time, open blocker, next action). Do not use a status-only change to imply new functional verification. Repeat the loop until acceptance criteria are met, execution budget is exhausted, or a genuine blocker prevents useful work. State the reason for stopping.
 
 ## Evidence and reporting
+Use `python3 project_status.py` from a network-enabled shell, or equivalent fresh connector reads. This is a read-only public API check, not a scheduler or proof of persistent state. A recent successful schedule on a different revision does not verify the current revision. The default 15-minute staleness threshold is a health warning, not a five-minute SLA.
 Rank fresh primary evidence and actual test results over historical reports and assumptions. Distinguish source data, store evidence, independent market value, delivery and total cost. Report facts, unverified claims and decisions separately. A push smoke test is not a scheduled scan. A scheduled scan is not proof of alert quality. Never claim continuous work between task invocations.
 Before reporting, ask: is the user's outcome achieved, evidence current, alternatives considered, cost/risk justified, and stopping reason valid? Keep routine reports short; include exact revision/run references and unresolved issues. Track unnecessary user interventions, stale-data errors, rework and elapsed run time when observable; do not invent metrics.
 

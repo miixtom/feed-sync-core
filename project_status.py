@@ -29,12 +29,15 @@ def assess(head, push_runs, scheduled_runs, now, max_gap_minutes=15):
                 monitor = "pending"
             elif recent.get("conclusion") != "success":
                 monitor = "failed"
+            elif recent.get("head_sha") != head:
+                monitor = "recent_other_revision"
             else:
                 monitor = "recent_schedule_success"
         except (KeyError, TypeError, ValueError):
             pass
     return {"head": head, "push_ci": ci, "push_run": latest.get("id") if latest else None,
             "schedule": monitor, "schedule_run": recent.get("id") if recent else None,
+            "schedule_head": recent.get("head_sha") if recent else None,
             "schedule_age_minutes": round(age, 1) if age is not None else None,
             "state_persistence": "unverified", "verified_alerts": "unverified"}
 

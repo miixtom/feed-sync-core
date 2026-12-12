@@ -10,6 +10,10 @@ on:
       - collector.py
       - notification_memory.py
       - landed_cost.py
+      - project_status.py
+      - AGENTS.md
+      - PLANS.md
+      - STATE.md
       - test_*.py
       - .github/workflows/connection-check.yml
 

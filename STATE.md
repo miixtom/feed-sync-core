@@ -1,8 +1,8 @@
 # Project checkpoint — historical, recheck before use
 
-- Observed (UTC): 2026-12-12T08:20:25Z or later; exact inspection time not recorded.
-- Verified code revision: 1aa9603fb78efe67297d97611ffc0e4b1378220e
-- Verified push run: 48951696304 (success; regression and live smoke steps passed).
+- Evidence time (UTC): 2026-12-12T08:30:12Z (CI smoke result; schedule checked afterwards).
+- Verified code revision: 1fc78aec3a2dd4512d7a631b24a773009dab1842
+- Verified push run: 48952551667 (35 tests passed; PL and DE live smoke passed).
 - Scheduled runs observed: 0 (separate API query).
 - Workflow: active on public default branch main; configured five-minute cron.
 - Scheduled persistence: UNVERIFIED.
