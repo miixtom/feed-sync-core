@@ -70,3 +70,16 @@ class Memory:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
         tmp.replace(self.path)
+
+    def observe(self, source, ident, price):
+        """For a separate observation store, retain the first/last significant low."""
+        if price_band(price) is None:
+            return "unknown"
+        opaque = offer_key(self.key, source, ident)
+        if opaque not in self.entries:
+            self.mark_sent(source, ident, price)
+            return "new"
+        if self.eligible(source, ident, price):
+            self.mark_sent(source, ident, price)
+            return "lower_band"
+        return "unchanged"
