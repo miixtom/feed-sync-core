@@ -40,8 +40,12 @@ jobs:
           python3 -m py_compile collector.py notification_memory.py landed_cost.py
           python3 -m unittest discover -q
       - name: Live source smoke test
+        id: smoke
         if: github.event_name == 'push'
         run: python3 source/collector.py --scan-only
+      - name: Newest publication ${{ steps.smoke.outputs.publication }}
+        if: github.event_name == 'push'
+        run: echo "Publication age and timestamp coverage only"
       - name: Restore opaque observations
         id: restore
         if: github.event_name == 'schedule'

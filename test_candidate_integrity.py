@@ -107,3 +107,37 @@ class CandidateIntegrity(unittest.TestCase):
         same = dict(base, price="10.00", status="activated")
         items = extract_items("<script>" + json.dumps([base, same]) + "</script>")
         self.assertEqual(len(select(items, "PL")[0]), 1)
+
+    def test_publication_age_and_coverage(self):
+        from collector import publication_summary
+        now = 1700000900
+        dated = dict(publishedAt=1700000000000, datePublished="2023-11-14T22:13:20Z")
+        unknown = [dict(updatedAt=now), dict(publishedAt=now+1), dict(publishedAt=True),
+                   dict(datePublished="2023-11-14T22:13:20"), dict(publishedAt="invalid"),
+                   dict(dated, publishedAt=now), dict(dated, _conflicting=True)]
+        self.assertEqual(publication_summary(unknown, now), "unknown")
+        self.assertEqual(publication_summary(unknown + [dated], now), "within15m dated 1/8")
+        self.assertEqual(publication_summary([dated], now+1), "within1h dated 1/1")
+        self.assertEqual(publication_summary([dated], now+2701), "over1h dated 1/1")
+
+    def test_smoke_exports_only_aggregate_publication_data(self):
+        import collector
+        import os
+        import tempfile
+        from io import StringIO
+        from pathlib import Path
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "output"
+            item = dict(title="private", isExpired=False, price=10, nextBestPrice=100,
+                        publishedAt=1700000000)
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output)), \
+                 patch("sys.argv", ["collector", "--scan-only"]), \
+                 patch("sys.stdout", new_callable=StringIO) as log, \
+                 patch("collector.time.time", return_value=1700000300), \
+                 patch.object(collector, "fetch_page", return_value=(200, "")), \
+                 patch.object(collector, "extract_items", return_value={"1": item}):
+                self.assertEqual(collector.main(), 0)
+                self.assertEqual(output.read_text(),
+                                 "publication=PL within15m dated 1/1 | DE within15m dated 1/1\n")
+                self.assertNotIn("private", log.getvalue())

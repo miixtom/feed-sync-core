@@ -1,5 +1,6 @@
 """Public deal discovery. Portal values are evidence, not verified market prices."""
 import argparse
+import datetime as dt
 import html
 import hashlib
 import hmac
@@ -381,6 +382,43 @@ def shop_check(url, expected, currency, denied):
 def fmt(value, currency=""):
     return "?" if value is None else f"{value:.2f} {currency}".strip()
 
+def publication_age(item, now):
+    """Age in seconds, accepting only explicit publication times."""
+    stamps = []
+    for field in ("publishedAt", "datePublished", "publishedAtTimestamp"):
+        raw = item.get(field)
+        if raw is None:
+            continue
+        try:
+            if re.fullmatch(r"[0-9]{10}([0-9]{3})?", str(raw)):
+                stamp = int(raw) / (1000 if len(str(raw)) == 13 else 1)
+            elif isinstance(raw, str):
+                parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    return None
+                stamp = parsed.timestamp()
+            else:
+                return None
+        except (ValueError, OverflowError, OSError):
+            return None
+        if not 0 < stamp <= now:
+            return None
+        stamps.append(stamp)
+    if stamps and max(stamps) - min(stamps) < 1:
+        return now - min(stamps)
+    return None
+
+
+def publication_summary(items, now):
+    ages = [publication_age(x, now) for x in items if not x.get("_conflicting")]
+    valid = [age for age in ages if age is not None]
+    if not valid:
+        return "unknown"
+    newest = min(valid)
+    bucket = "within15m" if newest <= 900 else "within1h" if newest <= 3600 else "over1h"
+    return f"{bucket} dated {len(valid)}/{len(items)}"
+
+
 def collect(source):
     country, base, path, currency = source
     status, body = fetch_page(base + path, PORTALS)
@@ -396,6 +434,7 @@ def collect(source):
     observations = []
     candidates, stats = select(items, country, observations)
     return dict(country=country, base=base, currency=currency, ok=True,
+                publication=publication_summary(items.values(), time.time()),
                 records=len(items), candidates=candidates, stats=stats, observations=observations)
 
 def collect_safe(source):
@@ -493,6 +532,13 @@ def main():
     for result in results:
         print(result["country"], "OK" if result["ok"] else "FAILED " + result["reason"],
               "records", result.get("records", 0), "candidates", len(result.get("candidates", [])))
+    if args.scan_only and not args.observe_state:
+        summary = " | ".join(r["country"] + " " + r.get("publication", "unknown")
+                             for r in results)
+        print("Newest publication", summary)
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                print("publication=" + summary, file=output)
     if args.observe_state:
         try:
             token = os.environ.get("OBSERVATION_SECRET", "")
