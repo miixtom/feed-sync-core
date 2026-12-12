@@ -1,18 +1,31 @@
 # Project checkpoint — historical, recheck before use
 
-- Evidence time (UTC): 2026-12-12T08:30:12Z (CI smoke result; schedule checked afterwards).
-- Verified code revision: 1fc78aec3a2dd4512d7a631b24a773009dab1842
-- Verified push run: 48952551667 (35 tests passed; PL and DE live smoke passed).
-- Scheduled runs observed: 0 (separate API query).
-- Workflow: active on public default branch main; configured five-minute cron.
-- Scheduled persistence: UNVERIFIED.
-- Verified purchasing alerts: UNVERIFIED; diagnostics only.
+## Evidence at 2026-12-12T08:56:17Z
 
-## Open blockers
-Actual schedule executions not observed; cause not established. Independent market price, exact variant and Polish delivery are not fully verified. Direct Amazon source not confirmed. Shipping-limit calculator exists; explicit maximum product-price function still needs checking.
+- Public main: 804dfb4dd52f321cdf48a44e99c3d4e45b9876b4. Push 48954913538
+  passed regression and live PL/DE smoke steps. Local discovery passed 48 tests.
+  Earlier push runs aa13ff8 / 48954611314, 7a374d0 / 48954740281 and
+  101244d / 48954844720 also passed both steps.
+- Workflow active, default branch main, schedule 3-58/5 UTC. Repository and
+  workflow API queries returned zero schedule events. No gaps measurable.
+  GitHub documents possible delays and dropped jobs under load. Cause unknown.
+  See https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
+- Two local synthetic scans demonstrated authenticated reuse without printing
+  offer data. Scheduled persistence remains UNVERIFIED. Local proxy denied
+  PL/DE access (403). Live evidence above comes from GitHub Actions only.
+- Same-currency and FX-adjusted purchase and shipping boundaries tested.
+  Synthetic status conflicts accepted fell from 5 to 0 with one active control
+  retained. At 08:56:26Z, 10 synthetic duplicate conflicts in both input orders
+  yielded 5 candidates on 101244d and 0 on 804dfb4. Real false-positive rate unknown.
+- README documents coverage and Amazon limitations. No independent market price,
+  verified variant/pack and delivery to PL combination established. Listing
+  freshness and direct Amazon access remain unverified. Diagnostics only.
 
 ## Next action
-Re-read current HEAD, exact push CI and scheduled runs. If scheduled runs still absent, investigate workflow configuration and documented platform limitations; do not call this monitoring operational. Check code/test alignment for the landed-cost boundary and implement the smallest useful tested improvement. Do not send unverified alerts.
 
-## Handoff rules
-This checkpoint describes a verified historical revision, not the latest HEAD. Update with new evidence after a substantive iteration. Record blockers, observed time and next action. No offer data or private details. If the current run is unknown, record UNKNOWN rather than recycling an old success.
+Read actual main, push jobs and scheduled history again. Keep the revision
+stable for two successful schedule events. Inspect the cache link and creation
+gaps using project_status.py. If still absent, investigate scheduler availability
+with the repository administrator. Do not substitute dispatch for schedule.
+Obtain permitted independent comparable product and delivery evidence before
+evaluating real precision or enabling alerts. Do not publish raw records.
