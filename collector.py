@@ -191,7 +191,10 @@ def select(items, country, observations=None):
         if x.get("isExpired") is True or status == "expired":
             stats["expired"] += 1
             continue
-        if x.get("isExpired") is not False and status != "activated":
+        expired = x.get("isExpired")
+        active = status in ("activated", "active")
+        if ((status and not active) or (expired is not None and expired is not False)
+                or (expired is not False and not active)):
             stats["unknown"] += 1
             continue
         if x.get("isLocal") in (True, 1):

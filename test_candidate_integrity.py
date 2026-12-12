@@ -20,3 +20,15 @@ class CandidateIntegrity(unittest.TestCase):
         items = {"123":{"title":"Błąd cenowy", "isExpired":False,
                         "price":1,"nextBestPrice":100}}
         self.assertEqual(len(select(items,"PL")[0]),1)
+
+    def test_conflicting_status_never_becomes_an_observation(self):
+        base = dict(title="Produkt", isExpired=False, price=10, nextBestPrice=100)
+        items = {str(i): dict(base, status=status) for i, status in enumerate(
+            ("deleted", "deactivated", "pending", "disabled"))}
+        items["4"] = dict(base, status="activated")
+        items["5"] = dict(base, status="activated", isExpired=1)
+        observations = []
+        selected, stats = select(items, "PL", observations)
+        self.assertEqual([x["id"] for x in selected], ["4"])
+        self.assertEqual([x["id"] for x in observations], ["4"])
+        self.assertEqual(stats["unknown"], 5)
