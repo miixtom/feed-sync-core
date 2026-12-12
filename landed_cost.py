@@ -39,3 +39,18 @@ def foreign_shipping_limit(price_eur, verified_reference_pln, rate_pln_per_eur,
     cap = floor_cent(r * (1 - d / 100)) - fixed
     budget = cap / (rate * (1 + buffer / 100)) - p
     return floor_cent(budget) if budget >= 0 else None
+
+
+def purchase_limit(shipping, reference, discount_pct=50, fixed_cost=0):
+    """Maximum positive product price given shipping in the same currency."""
+    # Price and shipping enter the landed cost symmetrically.
+    limit = shipping_limit(shipping, reference, discount_pct, fixed_cost)
+    return limit if limit else None
+
+
+def foreign_purchase_limit(shipping_eur, verified_reference_pln, rate_pln_per_eur,
+                           discount_pct=50, fx_buffer_pct=2, fixed_cost_pln=0):
+    """Hypothetical maximum positive EUR price, not proof of delivery to PL."""
+    limit = foreign_shipping_limit(shipping_eur, verified_reference_pln, rate_pln_per_eur,
+                                   discount_pct, fx_buffer_pct, fixed_cost_pln)
+    return limit if limit else None
