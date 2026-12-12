@@ -1,5 +1,12 @@
 # Project checkpoint — historical, recheck before use
 
+## Branch preview failure, 2026-12-12 22:14 UTC
+
+Workers Builds check 150780997657 on a731e4e failed because Wrangler
+4.173.1 requires a previews block. Verify the replacement check on PR #2.
+Main f31cc95 push 49004009859 passed. Dispatch 49032755479 authenticated
+state from 49032255225. Latest native schedule 49000553522 was on a015042.
+
 ## Worker build and native scan at 2026-12-12 17:18 UTC
 
 Main a0150426bb80cc3d2d318496b5920cd0fa41aa59, push 48962937826 passed.
