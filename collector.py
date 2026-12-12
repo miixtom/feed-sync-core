@@ -154,6 +154,25 @@ def records(data):
         except (ValueError, RecursionError):
             pass
 
+def activity(item):
+    status = str(item.get("status", "")).lower()
+    expired = item.get("isExpired")
+    if expired is True or status == "expired":
+        return "expired"
+    if expired is not None and expired is not False:
+        return "unknown"
+    if status in ("activated", "active") or (not status and expired is False):
+        return "active"
+    return "unknown"
+
+
+def listing_signature(item):
+    """Compare only within a portal thread. Record size cannot resolve conflicts."""
+    return (activity(item), item.get("isLocal") in (True, 1),
+            numeric(item.get("price")), numeric(item.get("nextBestPrice")),
+            shipping_cost(item), clean(item.get("title")))
+
+
 def extract_items(body):
     parser = Extractor()
     parser.feed(body)
@@ -164,8 +183,11 @@ def extract_items(body):
                 continue
             ident = str(x["threadId"])
             if re.fullmatch(r"[0-9]{1,15}", ident):
-                if ident not in items or len(x) > len(items[ident]):
-                    items[ident] = x
+                previous = items.get(ident)
+                if previous is None:
+                    items[ident] = dict(x)
+                elif listing_signature(previous) != listing_signature(x):
+                    previous["_conflicting"] = True
     return items
 
 def shipping_cost(item):
@@ -184,18 +206,15 @@ def discount(price, ref):
     return 100 * (1 - price / ref)
 
 def select(items, country, observations=None):
-    stats = dict(expired=0, unknown=0, local=0, digital=0, missing=0, below=0)
+    stats = dict(conflicting=0, expired=0, unknown=0, local=0, digital=0, missing=0, below=0)
     candidates = []
     for ident, x in items.items():
-        status = str(x.get("status", "")).lower()
-        if x.get("isExpired") is True or status == "expired":
-            stats["expired"] += 1
+        if x.get("_conflicting"):
+            stats["conflicting"] += 1
             continue
-        expired = x.get("isExpired")
-        active = status in ("activated", "active")
-        if ((status and not active) or (expired is not None and expired is not False)
-                or (expired is not False and not active)):
-            stats["unknown"] += 1
+        state = activity(x)
+        if state != "active":
+            stats[state] += 1
             continue
         if x.get("isLocal") in (True, 1):
             stats["local"] += 1
@@ -370,7 +389,8 @@ def collect(source):
     items = extract_items(body)
     if not items:
         return {"country": country, "ok": False, "reason": "no_records"}
-    if not any(clean(x.get("title")) and numeric(x.get("price")) for x in items.values()):
+    if not any(not x.get("_conflicting") and clean(x.get("title")) and numeric(x.get("price"))
+               for x in items.values()):
         return {"country": country, "ok": False, "reason": "no_usable_records",
                 "records": len(items)}
     observations = []

@@ -91,3 +91,19 @@ class CandidateIntegrity(unittest.TestCase):
                 self.assertEqual(result.get("reason"), expected)
                 self.assertEqual(result["ok"], expected is None)
                 self.assertFalse(result.get("candidates"))
+
+    def test_duplicate_conflicts_are_order_independent(self):
+        import json
+        from collector import extract_items
+        base = dict(threadId=123, price=10, nextBestPrice=100, isExpired=False, title="Test")
+        for change in (dict(isExpired=True), dict(price=30), dict(status="deleted"),
+                       dict(nextBestPrice=40), dict(isLocal=True)):
+            other = dict(base, **change)
+            for pair in ([base, other], [other, base]):
+                items = extract_items("<script>" + json.dumps(pair) + "</script>")
+                candidates, stats = select(items, "PL")
+                self.assertEqual(candidates, [])
+                self.assertEqual(stats["conflicting"], 1)
+        same = dict(base, price="10.00", status="activated")
+        items = extract_items("<script>" + json.dumps([base, same]) + "</script>")
+        self.assertEqual(len(select(items, "PL")[0]), 1)
