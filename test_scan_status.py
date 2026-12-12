@@ -48,3 +48,31 @@ class ScanTests(unittest.TestCase):
         for runs in ([run(2)], [run(1, updated_at="2026-12-12T10:11:00Z"), run(2)]):
             data = report("abc", runs, jobs, NOW)
             self.assertIsNone(data["observe_dispatch"]["scans"][0]["authenticated_from"])
+
+    def test_future_and_reversed_chronology_fail_closed(self):
+        cases = ([run(7)], [run(1, updated_at="2026-12-12T10:00:00Z"), run(2)],
+                 [run(6)], [run(1, updated_at="2026-12-12T10:05:30")])
+        for runs in cases:
+            with self.subTest(runs=runs), self.assertRaises(ValueError):
+                report("abc", runs, jobs, NOW)
+
+    def test_missing_or_naive_scan_start_fails_closed(self):
+        for bad in (None, "2026-12-12T10:05:00", "not-a-date"):
+            def invalid_jobs(path):
+                data = jobs(path)
+                data["jobs"][0]["steps"][1]["started_at"] = bad
+                return data
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                report("abc", [run(1)], invalid_jobs, NOW)
+
+    def test_main_reports_unknown_for_null_start(self):
+        from io import StringIO
+        from unittest.mock import patch
+        from scan_status import main
+        data = jobs("actions/runs/1/attempts/1/jobs")
+        data["jobs"][0]["steps"][1]["started_at"] = None
+        responses = [{"commit": {"sha": "abc"}}, {"workflow_runs": [run(1, "schedule")]},
+                     {"workflow_runs": []}, data]
+        with patch("scan_status.get_json", side_effect=responses), patch("sys.stdout", new_callable=StringIO) as out:
+            self.assertEqual(main(), 2)
+            self.assertEqual(out.getvalue().strip(), '{"status":"unknown"}')

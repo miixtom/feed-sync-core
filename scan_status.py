@@ -9,7 +9,16 @@ TRIGGERS = {"schedule": "native_schedule", "workflow_dispatch": "observe_dispatc
 SAVE = "Persist opaque observations"
 
 
-def scan(run, head, fetch):
+def parse_timestamp(value):
+    if not isinstance(value, str):
+        raise ValueError("missing timestamp")
+    stamp = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if stamp.utcoffset() is None:
+        raise ValueError("timestamp lacks timezone")
+    return stamp
+
+
+def scan(run, head, fetch, now):
     if (run["event"] not in TRIGGERS or run["head_sha"] != head
             or run["head_branch"] != "main" or run["status"] != "completed"
             or run["conclusion"] != "success" or run["run_attempt"] != 1):
@@ -23,14 +32,17 @@ def scan(run, head, fetch):
         return None
     sources = [int(m[1]) for name in steps
                if (m := re.fullmatch(r"Authenticated observations from ([1-9][0-9]*)-1", name))]
+    started = parse_timestamp(steps["Scheduled observation scan"]["started_at"])
+    finished = parse_timestamp(run["updated_at"])
+    if not started <= finished <= now:
+        raise ValueError("inconsistent scan chronology")
     return dict(id=run["id"], event=run["event"], saved=SAVE in steps,
                 source=sources[0] if len(sources) == 1 else None,
-                started=dt.datetime.fromisoformat(steps["Scheduled observation scan"]["started_at"].replace("Z", "+00:00")),
-                finished=dt.datetime.fromisoformat(run["updated_at"].replace("Z", "+00:00")))
+                started=started, finished=finished)
 
 
 def report(head, runs, fetch, now):
-    scans = {s["id"]: s for r in runs if (s := scan(r, head, fetch))}
+    scans = {s["id"]: s for r in runs if (s := scan(r, head, fetch, now))}
     result = {"head": head, "dispatch_origin": "unverified"}
     for event, label in TRIGGERS.items():
         rows = sorted((s for s in scans.values() if s["event"] == event),
