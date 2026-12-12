@@ -52,6 +52,30 @@ def assess(head, push_runs, scheduled_runs, now, max_gap_minutes=15):
             "schedule_age_minutes": round(age, 1) if age is not None else None,
             "state_persistence": "unverified", "verified_alerts": "unverified"}
 
+def persistence(head, runs, fetch):
+    """Require consecutive successful scans and an authenticated cache link."""
+    schedules = sorted((r for r in runs if r.get("event") == "schedule"),
+                       key=lambda r: (r["created_at"], r["id"]), reverse=True)
+    if len(schedules) < 2:
+        return "unverified"
+    current, previous = schedules[:2]
+    if any(r["head_sha"] != head or r["status"] != "completed" or
+           r["conclusion"] != "success" or r.get("run_attempt") != 1
+           for r in (current, previous)):
+        return "unverified"
+    if previous["id"] == current["id"] or previous["updated_at"] > current["created_at"]:
+        return "unverified"
+    for run, required in ((previous, "Persist opaque observations"),
+                          (current, f"Authenticated observations from {previous['id']}-1")):
+        jobs = fetch(f"actions/runs/{run['id']}/attempts/1/jobs")["jobs"]
+        if len(jobs) != 1 or jobs[0]["conclusion"] != "success":
+            return "unverified"
+        passed = {s["name"] for s in jobs[0]["steps"] if s["conclusion"] == "success"}
+        if not {"Scheduled observation scan", required} <= passed:
+            return "unverified"
+    return "verified_previous_scan"
+
+
 def get_json(path):
     req = urllib.request.Request(BASE + path, headers={"Accept": "application/vnd.github+json",
                                                        "User-Agent": "feed-sync-core-status"})
@@ -70,6 +94,13 @@ def main():
             raise ValueError("HEAD moved")
         result = assess(head, push["workflow_runs"], sched["workflow_runs"],
                         dt.datetime.now(dt.timezone.utc))
+        if result["schedule"] == "recent_schedule_success":
+            try:
+                result["state_persistence"] = persistence(head, sched["workflow_runs"], get_json)
+            except (OSError, KeyError, TypeError, ValueError):
+                pass
+            if get_json("branches/main")["commit"]["sha"] != head:
+                raise ValueError("HEAD moved")
         print(json.dumps(result, sort_keys=True))
         return 0 if result["push_ci"] == "success" and result["schedule"] == "recent_schedule_success" else 1
     except Exception:

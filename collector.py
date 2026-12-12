@@ -432,6 +432,14 @@ def observe_candidates(results, memory):
             counts[outcome] += 1
     return counts
 
+def restored_run(memory, matched_key):
+    """Only expose public run identifiers after authenticating live entries."""
+    match = re.fullmatch(r"observations-v1-([1-9][0-9]*)-([1-9][0-9]*)", matched_key)
+    if memory.entries and match:
+        return "-".join(match.groups())
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scan-only", action="store_true", help="No Telegram; aggregate source health only")
@@ -451,8 +459,12 @@ def main():
                 raise ValueError("Missing state key")
             key = hmac.new(token.encode(), b"feed-sync-core:observations:v1", hashlib.sha256).digest()
             memory = Memory(args.observe_state, key)
+            restored = restored_run(memory, os.environ.get("RESTORED_KEY", ""))
             counts = observe_candidates(results, memory)
             memory.save()
+            if restored and os.environ.get("GITHUB_OUTPUT"):
+                with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                    print("restored=" + restored, file=output)
             print("Observation totals", " ".join(f"{k}={v}" for k, v in counts.items()))
         except Exception:
             print("Observation state unavailable; no cache update")

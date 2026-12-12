@@ -32,3 +32,32 @@ class CandidateIntegrity(unittest.TestCase):
         self.assertEqual([x["id"] for x in selected], ["4"])
         self.assertEqual([x["id"] for x in observations], ["4"])
         self.assertEqual(stats["unknown"], 5)
+
+    def test_two_scans_only_export_authenticated_run_identifier(self):
+        import os
+        import tempfile
+        from io import StringIO
+        from pathlib import Path
+        from unittest.mock import patch
+        import collector
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / "state.json"
+            output = Path(folder) / "out"
+            result = dict(country="PL", ok=True, records=1,
+                          candidates=[dict(id="private-id", price=123.45)])
+            with patch.dict(os.environ, OBSERVATION_SECRET="test-only-secret-key",
+                            RESTORED_KEY="observations-v1-42-1", GITHUB_OUTPUT=str(output)), \
+                 patch("sys.argv", ["collector", "--scan-only", "--observe-state", str(state)]), \
+                 patch("sys.stdout", new_callable=StringIO) as log, \
+                 patch.object(collector, "collect_safe", return_value=result), \
+                 patch.object(collector, "send") as send:
+                self.assertEqual(collector.main(), 0)
+                self.assertFalse(output.exists())
+                self.assertEqual(collector.main(), 0)
+                self.assertEqual(output.read_text(), "restored=42-1\n")
+                os.environ["RESTORED_KEY"] += "\nextra=value"
+                self.assertEqual(collector.main(), 0)
+                self.assertEqual(output.read_text(), "restored=42-1\n")
+                send.assert_not_called()
+                for value in ("private-id", "123.45", "test-only-secret-key"):
+                    self.assertNotIn(value, state.read_text() + log.getvalue())

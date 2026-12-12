@@ -85,3 +85,23 @@ class ProjectStatusTests(unittest.TestCase):
         for runs in ([good], [good, run(event="schedule", ident=2, created=None)],
                      [good, good]):
             self.assertEqual(assess("current", [], runs, NOW)["schedule_gaps_minutes"], [])
+
+    def test_persistence_requires_exact_cache_chain(self):
+        from project_status import persistence
+        previous = dict(run(event="schedule", created="2026-12-12T08:50:00Z"),
+                        updated_at="2026-12-12T08:51:00Z", run_attempt=1)
+        current = dict(run(event="schedule", ident=2), run_attempt=1)
+        pair = [current, previous]
+        def jobs(name):
+            return {"jobs": [{"conclusion": "success", "steps": [
+                dict(name=n, conclusion="success") for n in ("Scheduled observation scan", name)]}]}
+        evidence = {"actions/runs/1/attempts/1/jobs": jobs("Persist opaque observations"),
+                    "actions/runs/2/attempts/1/jobs": jobs("Authenticated observations from 1-1")}
+        def check(runs):
+            return persistence("current", runs, evidence.__getitem__)
+        self.assertEqual(check(pair), "verified_previous_scan")
+        for change in (dict(run_attempt=2), dict(head_sha="old"), dict(conclusion="failure"),
+                       dict(updated_at="2026-12-12T08:56:00Z")):
+            self.assertEqual(check([current, dict(previous, **change)]), "unverified")
+        evidence["actions/runs/2/attempts/1/jobs"] = jobs("Authenticated observations from 3-1")
+        self.assertEqual(check(pair), "unverified")

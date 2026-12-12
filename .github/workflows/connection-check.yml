@@ -43,6 +43,7 @@ jobs:
         if: github.event_name == 'push'
         run: python3 source/collector.py --scan-only
       - name: Restore opaque observations
+        id: restore
         if: github.event_name == 'schedule'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
@@ -53,6 +54,7 @@ jobs:
         id: observation
         if: github.event_name == 'schedule'
         env:
+          RESTORED_KEY: ${{ steps.restore.outputs.cache-matched-key }}
           OBSERVATION_SECRET: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           before=$(sha256sum .state/observations.json 2>/dev/null | cut -d' ' -f1 || true)
@@ -63,6 +65,9 @@ jobs:
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Authenticated observations from ${{ steps.observation.outputs.restored }}
+        if: github.event_name == 'schedule' && success() && steps.observation.outputs.restored != ''
+        run: echo "Authenticated nonempty state restored"
       - name: Persist opaque observations
         if: github.event_name == 'schedule' && success() && steps.observation.outputs.changed == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
