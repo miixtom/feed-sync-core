@@ -1,6 +1,8 @@
 """Public deal discovery. Portal values are evidence, not verified market prices."""
 import argparse
 import html
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -13,8 +15,9 @@ from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor
 
 from landed_cost import shipping_limit
+from notification_memory import Memory
 
-VERSION = "2.3"
+VERSION = "2.4"
 SOURCES = [
     ("PL", "https://www.pepper.pl", "/nowe", "PLN"),
     ("DE", "https://www.mydealz.de", "/new", "EUR"),
@@ -406,15 +409,44 @@ def send(text):
             if not json.load(r).get("ok"):
                 raise RuntimeError("Notification failed")
 
+
+def observe_candidates(results, memory):
+    """Report only aggregate observations, not notifications or verified deals."""
+    counts = dict(new=0, lower_band=0, unchanged=0, unknown=0)
+    for result in results:
+        if not result["ok"]:
+            continue
+        for item in result["candidates"]:
+            # Do not mix estimated total with item-only price across runs.
+            outcome = memory.observe(result["country"], item["id"], item["price"])
+            counts[outcome] += 1
+    return counts
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scan-only", action="store_true", help="No Telegram; aggregate source health only")
+    parser.add_argument("--observe-state", help="Authenticated observation state file; scan only")
     args = parser.parse_args()
+    if args.observe_state and not args.scan_only:
+        parser.error("--observe-state requires --scan-only")
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(collect_safe, SOURCES))
     for result in results:
         print(result["country"], "OK" if result["ok"] else "FAILED",
               "records", result.get("records", 0), "candidates", len(result.get("candidates", [])))
+    if args.observe_state:
+        try:
+            token = os.environ.get("OBSERVATION_SECRET", "")
+            if len(token) < 16:
+                raise ValueError("Missing state key")
+            key = hmac.new(token.encode(), b"feed-sync-core:observations:v1", hashlib.sha256).digest()
+            memory = Memory(args.observe_state, key)
+            counts = observe_candidates(results, memory)
+            memory.save()
+            print("Observation totals", " ".join(f"{k}={v}" for k, v in counts.items()))
+        except Exception:
+            print("Observation state unavailable; no cache update")
+            return 1
     if not args.scan_only:
         try:
             send(report(results))
