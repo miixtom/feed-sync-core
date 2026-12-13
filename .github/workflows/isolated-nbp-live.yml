@@ -37,6 +37,9 @@ jobs:
           print(f"as_of={day} effective={rate.effective_date} table={rate.table_no} EUR_PLN={rate.mid}")
           print(f"synthetic_conversion_EUR_140_PLN={converted}")
           PY
-      - name: Live portal coverage without merchant requests
+      - name: Redirect diagnostic regression tests
         working-directory: source
-        run: PYTHONPATH=. python3 diagnostics/portal_coverage.py
+        run: PYTHONPATH=.:diagnostics python3 -m unittest -v diagnostics/test_redirect_probe.py
+      - name: Live redirect reason counts without merchant requests
+        working-directory: source
+        run: PYTHONPATH=. python3 diagnostics/redirect_probe.py
