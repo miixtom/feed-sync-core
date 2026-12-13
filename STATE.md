@@ -65,3 +65,15 @@ gaps using project_status.py. If still absent, investigate scheduler availabilit
 with the repository administrator. Do not substitute dispatch for schedule.
 Obtain permitted independent comparable product and delivery evidence before
 evaluating real precision or enabling alerts. Do not publish raw records.
+
+## Offline comparison candidate — 2026-12-13
+
+Based on f31cc95507a695e5a49e2242a9e61a739bfedb45. A local isolated
+comparison reproduced 18 false signals from six missing-value labels across
+three fields on a239d98. The replacement accepts canonical ASCII catalog
+identifiers and explicit condition codes, rejects known placeholders, and
+retains exact matching. All 10 module tests passed, including 49 additional
+subcases. Full regression and exact-revision CI remain unverified. No source
+adapter, notifications or scheduler changes are included. Adapter identity
+verification is still required; an opaque syntactically valid code alone is
+not proof of a match. Independent review is required before integration.
