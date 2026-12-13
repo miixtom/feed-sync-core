@@ -77,3 +77,15 @@ subcases. Full regression and exact-revision CI remain unverified. No source
 adapter, notifications or scheduler changes are included. Adapter identity
 verification is still required; an opaque syntactically valid code alone is
 not proof of a match. Independent review is required before integration.
+
+## Catalog evidence gate — 2026-12-13
+
+Require an exact entry in a separately established immutable catalog, in
+addition to both offer attestations. No catalog evidence means no signal.
+Local module suite 13/13. Fixed-seed synthetic comparison: 1000 unregistered
+tokens rejected, 200/200 valid candidate signals preserved, and 600/600
+ordinary discount, mismatch and unverified cases correctly not flagged.
+Previous revisions flagged all 1000 unregistered tokens. An empty catalog
+suppresses all candidates; a deliberately contaminated catalog still admitted
+100/100 false signals. The trust boundary is the upstream evidence provider;
+no real-source accuracy or independent review is established. No deployment.
