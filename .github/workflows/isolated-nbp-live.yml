@@ -1,0 +1,39 @@
+name: Isolated NBP live verification
+on:
+  push:
+    branches:
+      - marian/live-nbp-check
+    paths:
+      - .github/workflows/isolated-nbp-live.yml
+permissions: {}
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/marian/live-nbp-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Fetch exact public revision without credentials
+        run: |
+          git init source
+          git -C source remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git -C source fetch --depth=1 origin "$GITHUB_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Offline regression tests
+        working-directory: source/diagnostics/nbp-live
+        run: python3 -m unittest -v test_nbp_probe
+      - name: Real HTTPS NBP EUR PLN integration
+        working-directory: source/diagnostics/nbp-live
+        run: |
+          python3 - <<'PY'
+          from datetime import datetime
+          from decimal import Decimal
+          from zoneinfo import ZoneInfo
+          from nbp_probe import fetch_rate
+          day = datetime.now(ZoneInfo("Europe/Warsaw")).date()
+          rate = fetch_rate(day)
+          converted = (Decimal("140") * rate.mid).quantize(Decimal("0.01"))
+          print("LIVE NBP HTTPS validation passed")
+          print(f"as_of={day} effective={rate.effective_date} table={rate.table_no} EUR_PLN={rate.mid}")
+          print(f"synthetic_conversion_EUR_140_PLN={converted}")
+          PY
