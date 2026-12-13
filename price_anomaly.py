@@ -24,6 +24,19 @@ class Offer:
 
 
 @dataclass(frozen=True)
+class CatalogIdentity:
+    """An exact identity established from independent catalog evidence.
+
+    Callers must build the catalog separately from untrusted offer labels.
+    Membership is not proof of the authenticity of the underlying evidence.
+    """
+    product: str
+    variant: str
+    condition: str
+    units: int
+
+
+@dataclass(frozen=True)
 class Comparison:
     reference_pln: Decimal
     difference_pct: Decimal
@@ -64,12 +77,16 @@ def _known_label(value: str) -> bool:
 
 
 def compare(pl: Offer, de: Offer, pln_per_eur: Decimal, rate_day: date,
-            as_of: date) -> Comparison:
+            as_of: date, *,
+            verified_catalog: frozenset[CatalogIdentity] | None = None) -> Comparison:
     """Compare gross item prices only. Raise ValueError for unsupported inputs.
 
     Allow Friday's rate on Monday. The signal requires identical numeric
     amounts and a cheaper PLN listing. A real clearance sale can also match.
     This does not establish a pricing error, market value or delivered savings.
+    Require an independently established, exact catalog entry as well as both
+    listing attestations. Never populate the catalog from the compared raw
+    offer labels or use a permissive fallback when evidence is unavailable.
     """
     if type(rate_day) is not date or type(as_of) is not date or not (
             0 <= (as_of - rate_day).days <= 3):
@@ -87,6 +104,10 @@ def compare(pl: Offer, de: Offer, pln_per_eur: Decimal, rate_day: date,
             raise ValueError(f"Unknown or different {field}")
     if any(type(o.units) is not int or o.units <= 0 for o in (pl, de)) or pl.units != de.units:
         raise ValueError("Unknown or different pack size")
+
+    identity = CatalogIdentity(pl.product, pl.variant, pl.condition, pl.units)
+    if type(verified_catalog) is not frozenset or identity not in verified_catalog:
+        raise ValueError("Exact independent catalog evidence required")
 
     with localcontext() as ctx:
         ctx.prec = 40
