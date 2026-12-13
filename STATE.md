@@ -91,3 +91,13 @@ a guard for known markers. Providers still need to verify identity and
 handle their own missing values. Local tests passed (63 Python, 15 JS).
 Base f31cc95 passed push 49004009859. No Actions run was observed for
 9f133d1. Verify the new revision independently before any integration.
+
+## Offline catalog checks — 2026-12-13 13:41 UTC
+
+Adapted the independent catalog requirement and tests from ee10ec2.
+Reject non-integer and non-positive pack sizes at construction, before
+set membership can treat a boolean or a decimal as an integer. The new
+test failed on eight inputs before the fix. Local checks after the fix
+passed 68 Python and 15 JavaScript tests. Base f31cc95 passed push
+49004009859. Branch build pending at this checkpoint. Catalog provenance
+remains the caller's responsibility. No live price source or alerts.
