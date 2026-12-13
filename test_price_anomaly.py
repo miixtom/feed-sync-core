@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal as D
 
-from price_anomaly import Offer, compare
+from price_anomaly import CatalogIdentity, Offer, compare
 
 
 class PriceComparisonTests(unittest.TestCase):
@@ -12,10 +12,19 @@ class PriceComparisonTests(unittest.TestCase):
                         identity_verified=True)
         self.de = replace(self.pl, currency="EUR")
         self.day = date(2026, 12, 14)
+        # Synthetic independent fixture; do not derive it from tested offers.
+        self.catalog = frozenset(
+            [CatalogIdentity("shoe-a", "black-43", c, 1) for c in
+             ("new", "used", "used-like-new", "used-very-good", "used-good",
+              "used-acceptable", "refurbished", "open-box")] +
+            [CatalogIdentity(code, "black-43", "new", 1) for code in
+             ("ND", "N-D", "UNKNOWN-123", "MISSING-01", "BRaK-42")] +
+            [CatalogIdentity("shoe-a", code, "new", 1) for code in
+             ("ND", "N-D", "sku:123", "size/43", "x" * 128)])
 
     def check_pair(self, **changes):
         args = dict(pl=self.pl, de=self.de, pln_per_eur=D("4.25"),
-                    rate_day=self.day, as_of=self.day)
+                    rate_day=self.day, as_of=self.day, verified_catalog=self.catalog)
         return compare(**(args | changes))
 
     def test_numeric_match_is_only_a_candidate(self):
@@ -103,6 +112,31 @@ class PriceComparisonTests(unittest.TestCase):
         for day in [None, self.day - timedelta(days=4), self.day + timedelta(days=1)]:
             with self.assertRaises(ValueError):
                 self.check_pair(rate_day=day)
+
+    def test_catalog_evidence_required(self):
+        for catalog in (None, frozenset(), set(self.catalog),
+                        frozenset({CatalogIdentity("shoe-a", "black-43", "new", 2)}),
+                        frozenset({CatalogIdentity("shoe-a", "black-42", "new", 1)})):
+            with self.subTest(catalog=catalog), self.assertRaises(ValueError):
+                self.check_pair(verified_catalog=catalog)
+        self.assertTrue(self.check_pair().possible_currency_mixup)
+
+    def test_unregistered_tokens_fail_closed(self):
+        for field in ("product", "variant"):
+            for token in ("TBD", "undefined", "nil", "not-found", "not-confirmed",
+                          "no-data", "N/D", "placeholder-v7", "B012345678", "XYZ-987"):
+                patch = {field: token}
+                with self.subTest(field=field, token=token), self.assertRaises(ValueError):
+                    self.check_pair(pl=replace(self.pl, **patch), de=replace(self.de, **patch))
+
+    def test_independent_catalog_matches_all_fields_not_just_product(self):
+        # All offer fields agree, but a different variant/condition/pack is registered.
+        for identity in (CatalogIdentity("shoe-b", "black-43", "new", 1),
+                         CatalogIdentity("shoe-a", "black-42", "new", 1),
+                         CatalogIdentity("shoe-a", "black-43", "used", 1),
+                         CatalogIdentity("shoe-a", "black-43", "new", 2)):
+            with self.subTest(identity=identity), self.assertRaises(ValueError):
+                self.check_pair(verified_catalog=frozenset({identity}))
 
     def test_bad_amounts(self):
         for value in [None, True, D("0"), D("-1"), D("NaN"), D("Infinity")]:
