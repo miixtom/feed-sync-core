@@ -28,13 +28,26 @@ class Comparison:
     possible_currency_mixup: bool
 
 
+# Whole missing-value markers used by PL, DE and English-language feeds.
+# Adapters must still reject any source-specific placeholders before verification.
+_MISSING_LABELS = frozenset({
+    "", "na", "none", "null", "unknown", "unknownvalue", "missing",
+    "unspecified", "notspecified", "notavailable", "notapplicable", "notprovided",
+    "brak", "brakdanych", "brakinformacji", "nieznany", "nieznana", "nieznane",
+    "unbekannt", "nichtverfügbar", "nichtverfuegbar", "keineangabe",
+    "keineangaben", "nichtangegeben",
+})
+
+
 def _known_label(value: str) -> bool:
     if not isinstance(value, str):
         return False
     # Normalize only for rejecting missing-value markers, never for matching.
-    key = "".join(c for c in normalize("NFKC", value).casefold() if c.isalnum())
-    return key not in {"", "unknown", "na", "none", "null", "unspecified",
-                       "notavailable", "notapplicable", "brak", "unbekannt"}
+    label = normalize("NFKC", value).casefold()
+    # Keep the dots in the abbreviation distinct from a legitimate ND code.
+    if "".join(label.split()) in {"n.d.", "n.d"}:
+        return False
+    return "".join(c for c in label if c.isalnum()) not in _MISSING_LABELS
 
 
 def compare(pl: Offer, de: Offer, pln_per_eur: Decimal, rate_day: date,

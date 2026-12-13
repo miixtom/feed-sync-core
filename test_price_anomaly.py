@@ -43,10 +43,21 @@ class PriceComparisonTests(unittest.TestCase):
 
     def test_placeholders_never_confirm_identity(self):
         for field in ("product", "variant", "condition"):
-            for value in ("unknown", "N/A", "?", " UnKnown ", "n / a", "—", "Ｎ／Ａ"):
+            for value in ("unknown", "N/A", "?", " UnKnown ", "n / a", "—", "Ｎ／Ａ",
+                          "brak danych", "not specified", "n.d.", "missing",
+                          "nicht verfügbar", "nieznany", "unknown value",
+                          "  BRAK DANYCH ", "Ｎ．Ｄ．", "N. d.", "nicht verfu\u0308gbar",
+                          "nieznana", "nieznane", "keine Angabe", "not provided"):
                 patch = {field: value}
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                     self.check_pair(pl=replace(self.pl, **patch), de=replace(self.de, **patch))
+
+    def test_marker_fragments_do_not_invalidate_catalog_codes(self):
+        for code in ("ND", "N-D", "UNKNOWN-123", "MISSING-01", "BRaK-42"):
+            with self.subTest(code=code):
+                result = self.check_pair(pl=replace(self.pl, product=code),
+                                         de=replace(self.de, product=code))
+                self.assertTrue(result.possible_currency_mixup)
 
     def test_requires_explicit_verification_of_both_offers(self):
         unverified = Offer("shoe-a", "black-43", "new", 1, "PLN", D("140"))

@@ -81,3 +81,13 @@ On 575ea32 identical missing-data labels produced 9 false candidates in
 product, variant, condition and pack size. Adapters must recheck these
 fields when changing a listing. The comparison cannot verify source claims.
 Local regression passed (62 Python, 15 JavaScript). Await independent review.
+
+## Offline comparison checks, 2026-12-13 08:12 UTC
+
+On 9f133d1, 15 additional missing-value labels across three identity fields
+passed validation despite missing information. All 45 synthetic cases now
+raise ValueError. Exact catalog codes such as ND remain usable. This is
+a guard for known markers. Providers still need to verify identity and
+handle their own missing values. Local tests passed (63 Python, 15 JS).
+Base f31cc95 passed push 49004009859. No Actions run was observed for
+9f133d1. Verify the new revision independently before any integration.
