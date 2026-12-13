@@ -43,6 +43,14 @@ jobs:
       - name: Strict redirect evidence regression tests
         working-directory: source
         run: PYTHONPATH=.:diagnostics python3 -m unittest -v diagnostics/test_redirect_strict_probe.py
-      - name: Live strict redirect evidence without merchant requests
+      - name: Full core regression
         working-directory: source
-        run: PYTHONPATH=. python3 diagnostics/redirect_strict_probe.py
+        run: |
+          python3 -m unittest discover -v
+          node --test scheduler/test-worker.mjs
+      - name: Paired redirect regression tests
+        working-directory: source
+        run: PYTHONPATH=.:diagnostics python3 -m unittest -v diagnostics/test_redirect_pair_probe.py
+      - name: Live paired redirect evidence on identical responses
+        working-directory: source
+        run: PYTHONPATH=. python3 diagnostics/redirect_pair_probe.py
