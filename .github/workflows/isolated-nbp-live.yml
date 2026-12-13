@@ -40,6 +40,9 @@ jobs:
       - name: Redirect diagnostic regression tests
         working-directory: source
         run: PYTHONPATH=.:diagnostics python3 -m unittest -v diagnostics/test_redirect_probe.py
-      - name: Live redirect reason counts without merchant requests
+      - name: Strict redirect evidence regression tests
         working-directory: source
-        run: PYTHONPATH=. python3 diagnostics/redirect_probe.py
+        run: PYTHONPATH=.:diagnostics python3 -m unittest -v diagnostics/test_redirect_strict_probe.py
+      - name: Live strict redirect evidence without merchant requests
+        working-directory: source
+        run: PYTHONPATH=. python3 diagnostics/redirect_strict_probe.py
