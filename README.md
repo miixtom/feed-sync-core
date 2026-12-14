@@ -39,3 +39,11 @@ saving, leaving this conservative check unverified.
 
 ## Optional independent scheduling fallback
 Native GitHub cron stays enabled. If it does not produce runs, an independent scheduler may invoke the workflow with `ref: main`, `mode: observe`. This is a scan-only workflow_dispatch, not a native schedule and not a verified purchase alert. The default manual mode is now observe; private diagnostics require explicitly selecting private-diagnostics. Both observation paths share a concurrency group and the same authenticated cache. The existing project_status.py reports native schedule evidence only; external recurring execution must be verified separately through the scheduler's own execution records and actual GitHub observation steps, including the authenticated cache link. See scheduler/worker.mjs and its synthetic tests. Never embed a token in code, logs, or the public repository. Do not deploy a paid scheduler. The optional Worker needs an independently configured secret scoped to this public repository; its HTTP handler returns 404. See PRIVACY.md. No external scheduler is activated by committing this code.
+
+Run `python3 scan_status.py` for separate schedule and observe dispatch evidence.
+It samples ten runs per trigger on main and measures successful first-attempt
+scan step starts on the current SHA, newest first. Gaps omit failed scans.
+A non-null authenticated_from links a restore to a successful earlier writer
+in either sample. Unchanged scans may reuse the same writer. Missing links
+(including writers outside the sample) remain unverified. Exit 0 means the
+query completed. Dispatch timing cannot identify the external caller.
