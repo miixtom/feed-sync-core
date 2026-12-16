@@ -15,8 +15,12 @@ Detailed evidence lives in pull requests and in [docs/history](docs/history/STAT
   in a possible EUR-as-PLN price band (PL), with currency-error words,
   multi-buy offers, returns/open-box offers, German product titles on the
   Polish portal, and merchant fields. Counts only, no identifiers; a week of
-  counts decides whether a reviewed lead channel is worth building.
-- Local checks for this revision: 90 Python and 15 JavaScript tests, offline.
+  counts showed (16 Dec, 103 scans): merchant field on ~84% of listings, no German
+  titles on the Polish portal, PL currency-band hits mostly on Amazon listings.
+- Observation scans send lead notifications to the owner's Telegram (`--notify-leads`):
+  currency-error words, currency band + Amazon merchant, multi-buy, returns.
+  Each lead once (opaque state), at most 5 per hour; logs show counts only.
+- Local checks for this revision: 100 Python, 15 scheduler and 6 userscript JavaScript tests, offline.
 - Not established: a permitted independent price source, verified variant and
   pack identity, delivery cost to Poland, real false-positive rate.
   Purchase alerts stay disabled.

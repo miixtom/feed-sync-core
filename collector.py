@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from landed_cost import shipping_limit
 from notification_memory import Memory
-from signals import count_signals, format_signals
+from signals import count_signals, format_signals, lead_reasons
 
 VERSION = "2.6"
 SOURCES = [
@@ -439,7 +439,21 @@ def collect(source):
     return dict(country=country, base=base, currency=currency, ok=True,
                 publication=publication_summary(items.values(), time.time()),
                 records=len(items), candidates=candidates, stats=stats, observations=observations,
-                signals=safe_signals(items.values(), country))
+                signals=safe_signals(items.values(), country), leads=safe_leads(items, country))
+
+
+def safe_leads(items, country):
+    """Leads for owner notification; never logged. Any error yields no leads."""
+    try:
+        leads = []
+        for ident, item in items.items():
+            reasons = lead_reasons(item, country)
+            if reasons:
+                leads.append(dict(id=ident, title=clean(item.get("title")), price=numeric(item.get("price")),
+                                  ref=numeric(item.get("nextBestPrice")), reasons=reasons))
+        return leads
+    except Exception:
+        return []
 
 
 def safe_signals(items, country):
@@ -524,6 +538,50 @@ def observe_candidates(results, memory):
             counts[outcome] += 1
     return counts
 
+LEADS_PER_HOUR = 5
+
+
+def lead_message(result, lead):
+    c = result["currency"]
+    lines = ["Feed-Sync • trop " + result["country"], lead["title"][:140],
+             "Cena: " + fmt(lead["price"], c) + " / por.: " + fmt(lead["ref"], c)]
+    if lead["price"] and lead["ref"] and lead["price"] > 0:
+        lines[-1] += f" (×{lead['ref'] / lead['price']:.2f})"
+    lines += ["Sygnały: " + ", ".join(lead["reasons"]),
+              result["base"] + "/visit/threadmain/" + lead["id"],
+              "Trop do sprawdzenia, nie zweryfikowana okazja."]
+    return "\n".join(lines)
+
+
+def notify_leads(results, memory, sender=None, hour=None):
+    """Send each lead once (opaque memory), at most LEADS_PER_HOUR per clock hour.
+    A failed send is not remembered, so the lead is retried in the next scan."""
+    sender = sender or send
+    hour = hour if hour is not None else int(time.time() // 3600)
+    counts = dict(sent=0, limited=0, failed=0)
+    for result in results:
+        if not result.get("ok"):
+            continue
+        for lead in result.get("leads") or []:
+            source = "lead:" + result["country"]
+            if not memory.eligible(source, lead["id"], lead["price"]):
+                continue
+            slot = next((n for n in range(LEADS_PER_HOUR)
+                         if memory.eligible("rate", f"{hour}:{n}", 1)), None)
+            if slot is None:
+                counts["limited"] += 1
+                continue
+            try:
+                sender(lead_message(result, lead))
+            except Exception:
+                counts["failed"] += 1
+                continue
+            memory.mark_sent(source, lead["id"], lead["price"])
+            memory.mark_sent("rate", f"{hour}:{slot}", 1)
+            counts["sent"] += 1
+    return counts
+
+
 def restored_run(memory, matched_key):
     """Only expose public run identifiers after authenticating live entries."""
     match = re.fullmatch(r"observations-v1-([1-9][0-9]*)-([1-9][0-9]*)", matched_key)
@@ -536,9 +594,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scan-only", action="store_true", help="No Telegram; aggregate source health only")
     parser.add_argument("--observe-state", help="Authenticated observation state file; scan only")
+    parser.add_argument("--notify-leads", action="store_true",
+                        help="With --observe-state: send new leads to Telegram (counts only in logs)")
     args = parser.parse_args()
     if args.observe_state and not args.scan_only:
         parser.error("--observe-state requires --scan-only")
+    if args.notify_leads and not args.observe_state:
+        parser.error("--notify-leads requires --observe-state")
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(collect_safe, SOURCES))
     for result in results:
@@ -565,11 +627,14 @@ def main():
             memory = Memory(args.observe_state, key)
             restored = restored_run(memory, os.environ.get("RESTORED_KEY", ""))
             counts = observe_candidates(results, memory)
+            leads = notify_leads(results, memory) if args.notify_leads else None
             memory.save()
             if restored and os.environ.get("GITHUB_OUTPUT"):
                 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                     print("restored=" + restored, file=output)
             print("Observation totals", " ".join(f"{k}={v}" for k, v in counts.items()))
+            if leads is not None:
+                print("Leads", " ".join(f"{k}={v}" for k, v in leads.items()))
         except Exception:
             print("Observation state unavailable; no cache update")
             return 1
