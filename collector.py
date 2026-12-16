@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from landed_cost import shipping_limit
 from notification_memory import Memory
+from signals import count_signals, format_signals
 
 VERSION = "2.6"
 SOURCES = [
@@ -437,7 +438,16 @@ def collect(source):
     candidates, stats = select(items, country, observations)
     return dict(country=country, base=base, currency=currency, ok=True,
                 publication=publication_summary(items.values(), time.time()),
-                records=len(items), candidates=candidates, stats=stats, observations=observations)
+                records=len(items), candidates=candidates, stats=stats, observations=observations,
+                signals=safe_signals(items.values(), country))
+
+
+def safe_signals(items, country):
+    """Measurement must never fail a scan: any error yields no counts."""
+    try:
+        return count_signals(items, country)
+    except Exception:
+        return None
 
 def collect_safe(source):
     try:
@@ -534,6 +544,9 @@ def main():
     for result in results:
         print(result["country"], "OK" if result["ok"] else "FAILED " + result["reason"],
               "records", result.get("records", 0), "candidates", len(result.get("candidates", [])))
+        if result["ok"] and result.get("signals") is not None:
+            # Aggregate counts only: no identifiers, titles, prices or links in public logs.
+            print(format_signals(result["country"], result["signals"]))
     if args.scan_only and not args.observe_state:
         summary = " | ".join(
             f"{r['country']} {r['publication']} priced {len(r['observations'])} "
