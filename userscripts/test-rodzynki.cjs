@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { parsePrice, classify } = require("./rodzynki.user.js");
+const { parsePrice, classify, siblingOutliers } = require("./rodzynki.user.js");
 
 test("ceny PL, DE i EN", () => {
   for (const [t, v, c] of [["140,00 zł", 140, "PLN"], ["1 234,56 zł", 1234.56, "PLN"], ["1 234,56 zł", 1234.56, "PLN"],
@@ -47,4 +47,28 @@ test("skrypt nie wykonuje zapytań sieciowych ani nawigacji", () => {
     assert.doesNotMatch(code, forbidden, String(forbidden));
   }
   assert.match(src, /@grant\s+none/);
+});
+
+test("odstająca cena wśród podobnych ofert tej samej marki i modelu", () => {
+  const o = (title, v, c = "PLN", host = "amazon.pl") => ({ title, price: { value: v, currency: c }, reference: null, host });
+  const page = [o("Legero Novara Śniegowce Kobiety", 463.15), o("Legero Kobiety Novara Gore-tex", 398.53),
+                o("Legero Novara ciepło wyściełany", 535.95), o("Legero Novara ciepło wyściełany", 140),
+                o("Legero Campania Gore-tex", 387.32), o("Dunlop Blizzard", 185.64), o("Rieker Damskie buty", 70.25)];
+  assert.deepEqual(siblingOutliers(page).map(x => x.index), [3]);
+  // inny model tej samej marki nie jest „podobny” tylko przez słowa ogólne
+  assert.deepEqual(siblingOutliers([o("Legero Kobiety buty", 140), o("Legero Kobiety buty zimowe", 500),
+                                    o("Legero Kobiety śniegowce", 520)]), []);
+  // inne modele tej samej marki
+  assert.deepEqual(siblingOutliers([o("Legero Novara", 140), o("Legero Softboot", 500), o("Legero Campania", 520)]), []);
+  // ten sam model, ale inna marka
+  assert.deepEqual(siblingOutliers([o("Legero Novara", 140), o("Rieker Novara", 500), o("Rieker Novara", 520)]), []);
+  // poniżej pasma kursowego (×10) to nie pomyłka EUR→PLN
+  assert.deepEqual(siblingOutliers([o("Legero Novara", 50), o("Legero Novara", 500), o("Legero Novara", 520)]), []);
+  // za mało podobnych ofert
+  assert.deepEqual(siblingOutliers([o("Legero Novara", 140), o("Legero Novara", 500)]), []);
+  // ceny w EUR (amazon.de) nie są oceniane
+  assert.deepEqual(siblingOutliers([o("Legero Novara", 33, "EUR", "amazon.de"), o("Legero Novara", 120, "EUR", "amazon.de"),
+                                    o("Legero Novara", 125, "EUR", "amazon.de")]), []);
+  // zwykła promocja −40% nie jest oznaczana
+  assert.deepEqual(siblingOutliers([o("Legero Novara", 300), o("Legero Novara", 500), o("Legero Novara", 520)]), []);
 });

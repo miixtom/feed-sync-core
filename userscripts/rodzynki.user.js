@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Rodzynki: możliwe błędy przewalutowania na Amazon
 // @namespace    feed-sync
-// @version      0.1.0
+// @version      0.2.0
 // @description  Oznacza na oglądanych stronach Amazon oferty, których cena wygląda na kwotę w EUR wpisaną jako PLN, głębokie rabaty, oferty „2 za 1” i tytuły skopiowane po niemiecku. Działa tylko na stronach otwartych przez użytkownika: nie wysyła zapytań, nie przewija, nie klika, niczego nie zapisuje.
 // @match        https://www.amazon.pl/*
 // @match        https://www.amazon.de/*
@@ -65,7 +65,43 @@
     return flags;
   }
 
-  const api = { parsePrice, classify, FX_LOW, FX_HIGH, DEEP };
+  // Słowa wspólne dla wielu modeli: nie wyznaczają „tego samego modelu”.
+  const GENERIC = new Set(("kobiety kobiet damskie damski damska damen herren męskie meskie buty obuwie " +
+    "śniegowce sniegowce zimowe zimowy ciepło ciepła ciepłe cieplo ocieplane ocieplany podszewka podszewką " +
+    "wyściełany wyscielany gefüttert gefuttert warm wasserdicht winterstiefel schneestiefel stiefel boots " +
+    "kolor rozmiar czarny black brown szary beżowy zestaw nowe nowy").split(" "));
+
+  function tokens(title) {
+    return (title || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(t => t.length >= 4 && !GENERIC.has(t));
+  }
+
+  function median(values) {
+    const v = [...values].sort((a, b) => a - b), n = v.length;
+    return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+  }
+
+  /** Porównanie z podobnymi ofertami na tej samej stronie: ta sama marka (pierwsze słowo)
+   *  i co najmniej jedno wspólne słowo modelu. Zwraca listę {index, ratio} odstających w paśmie kursowym.
+   *  Wymaga ≥ 2 podobnych ofert z ceną w PLN. */
+  function siblingOutliers(offers) {
+    const prepared = offers.map(o => {
+      const t = (o.title || "").trim().toLowerCase().split(/\s+/)[0] || "";
+      const pln = o.price && (o.price.currency === "PLN" || (o.price.currency === null && o.host === "amazon.pl"));
+      return { brand: t, words: new Set(tokens(o.title).filter(w => w !== t)), price: pln ? o.price.value : null };
+    });
+    const out = [];
+    prepared.forEach((a, i) => {
+      if (a.price === null || !a.brand || !a.words.size) return;
+      const peers = prepared.filter((b, j) => j !== i && b.price !== null && b.brand === a.brand &&
+        [...a.words].some(w => b.words.has(w))).map(b => b.price);
+      if (peers.length < 2) return;
+      const ratio = a.price / median(peers);
+      if (ratio >= FX_LOW && ratio <= FX_HIGH) out.push({ index: i, ratio });
+    });
+    return out;
+  }
+
+  const api = { parsePrice, classify, siblingOutliers, FX_LOW, FX_HIGH, DEEP };
   if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
   // ---------- część przeglądarkowa ----------
@@ -170,8 +206,29 @@
     panel().textContent = "€→zł: " + fx + " • inne: " + rest + " • " + (onlyFlagged ? "pokaż wszystko" : "tylko oznaczone");
   }
 
+  function siblings() {
+    const list = [...cards()];
+    const offers = list.map(readCard);
+    siblingOutliers(offers).forEach(({ index, ratio }) => {
+      const card = list[index];
+      if (card.dataset.rodzynkiSibling) return;
+      card.dataset.rodzynkiSibling = "1";
+      card.dataset.rodzynkiFlag = "fx";
+      card.style.outline = "3px solid " + COLORS.fx;
+      let box = card.querySelector(".rodzynki-badges");
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "rodzynki-badges";
+        box.style.cssText = "margin:4px 0";
+        card.insertBefore(box, card.firstChild);
+      }
+      box.insertBefore(badge({ kind: "fx", label: "€→zł? vs podobne ×" + (1 / ratio).toFixed(1) }), box.firstChild);
+    });
+  }
+
   function run() {
     cards().forEach(mark);
+    siblings();
     if (onlyFlagged) cards().forEach(c => { if (c.dataset.rodzynkiFlag === "0") c.style.display = "none"; });
     productPage();
     update();
