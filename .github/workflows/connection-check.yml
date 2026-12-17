@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Observation scan (no notification) or explicit private diagnostics
+        description: Observation scan (lead notifications to Telegram) or explicit private diagnostics
         required: true
         type: choice
         default: observe
@@ -20,12 +20,14 @@ on:
       - collector.py
       - notification_memory.py
       - landed_cost.py
+      - signals.py
       - project_status.py
       - AGENTS.md
       - PLANS.md
       - STATE.md
       - test_*.py
       - scheduler/**
+      - userscripts/**
       - .github/workflows/connection-check.yml
 
 permissions: {}
@@ -48,9 +50,10 @@ jobs:
       - name: Regression tests
         working-directory: source
         run: |
-          python3 -m py_compile collector.py notification_memory.py landed_cost.py
+          python3 -m py_compile collector.py notification_memory.py landed_cost.py signals.py
           python3 -m unittest discover -q
           node --test scheduler/test-worker.mjs
+          node --test userscripts/test-rodzynki.cjs
       - name: Live source smoke test
         id: smoke
         if: github.event_name == 'push'
@@ -72,9 +75,12 @@ jobs:
         env:
           RESTORED_KEY: ${{ steps.restore.outputs.cache-matched-key }}
           OBSERVATION_SECRET: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          # Lead notifications (owner decision 16 XII): content goes only to Telegram; logs show counts.
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           before=$(sha256sum .state/observations.json 2>/dev/null | cut -d' ' -f1 || true)
-          python3 source/collector.py --scan-only --observe-state .state/observations.json
+          python3 source/collector.py --scan-only --observe-state .state/observations.json --notify-leads
           after=$(sha256sum .state/observations.json | cut -d' ' -f1)
           if [ "$before" != "$after" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
